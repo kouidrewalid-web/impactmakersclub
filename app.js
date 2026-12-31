@@ -1,5 +1,6 @@
 "use strict";
-/* auto-update-v15: installed PWA auto-updates (version.json check +
+/* auto-sync-v16: automatic public-relay sync of posts/members for everyone.
+   auto-update-v15: installed PWA auto-updates (version.json check +
    service-worker updatefound/controllerchange, one guarded reload) and an
    honest local-mode banner until the central server is deployed.
    adhan-weather-v14: adhan icon/section with real adhan sound at prayer
@@ -530,7 +531,7 @@ function toggleReaction(kind,id,value){
   if(mine===next) delete item.reactions[aid]; else item.reactions[aid]=next;
   normalizeReactions(item);
   expandedReactions.delete(kind+":"+id);
-  save(); render();
+  save(); relayPublishReaction(kind,item); render();
   if(serverMode()&&item.serverId){ const val=item.reactions[aid]||null;
     (async()=>{ try{ await ensureGuestToken(); await api(`/api/${kind==="post"?"posts":"initiatives"}/${item.serverId}/reaction`,{method:"POST",body:{value:val}}); await syncFromServer(); }catch(e){ toast(e.message); } })(); }
 }
@@ -1307,7 +1308,7 @@ async function doRegister(fd){
     gender:["male","female"].includes(fd.get("gender"))?fd.get("gender"):"",
     role:first?"admin":"member",status:"active",
     memberNo:"IMC-"+String(db.seq.user).padStart(4,"0"),createdAt:new Date().toISOString()};
-  db.users.push(user); db.sessionUserId=user.id; resetSocialFilters(); save(); go("account");
+  db.users.push(user); db.sessionUserId=user.id; resetSocialFilters(); save(); relayPresence(true); go("account");
   if(user.gender) setColorTheme(user.gender==="female"?"pink":"green");
   toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"مرحبًا بك في النادي — انضممت تلقائيًا وأصبحت عضوًا نشطًا.");
 }
@@ -2759,7 +2760,7 @@ document.addEventListener("click", e=>{
       if(serverMode()&&p&&p.serverId&&(me()&&(p.authorId===me().id||isAdmin()))&&confirmDel("حذف هذا المنشور نهائيًا؟")){
         serverAction("/api/posts/"+p.serverId,undefined,"DELETE").then(()=>{ if(route==="memberpost") go("wall"); }); break; }
       if(p&&me()&&(p.authorId===me().id||isAdmin())&&confirmDel("حذف هذا المنشور نهائيًا؟")){
-        db.memberPosts=db.memberPosts.filter(x=>x.id!==id); save();
+        relayPublishPostDelete(p); db.memberPosts=db.memberPosts.filter(x=>x.id!==id); save();
         if(route==="memberpost") go("wall"); else render(); toast("حُذف المنشور."); } break; }
     case "member-post-like": toggleReaction("post",id); break;
     case "comment-delete": { const p=db.memberPosts.find(x=>x.id===id);
@@ -2859,7 +2860,7 @@ document.addEventListener("submit", async e=>{
     else if(kind==="guest-chat-name"){
       const name=str("guestName").slice(0,60);
       if(name.length<2) return toast(lang==="fr"?"Écrivez votre nom pour discuter.":"اكتب اسمك لبدء المحادثة.");
-      ensureGuestProfile(name);
+      ensureGuestProfile(name); relayPresence(true);
       if(serverMode()){ try{ await ensureGuestToken(name); await syncFromServer(false); }catch(e){ toast(e.message); } }
       closeModal();
       if(pendingChatKey){ const k=pendingChatKey; pendingChatKey=null; go("chat",k); } else go("messages");
@@ -2909,7 +2910,7 @@ document.addEventListener("submit", async e=>{
         p.title=title; p.body=body; p.updatedAt=new Date().toISOString();
         if(fd.get("removeImage")) p.image=""; else if(image) p.image=image;
         if(!save()) return toast("مساحة التخزين في المتصفح ممتلئة — احذف صورة أو منشورًا قديمًا.");
-        closeModal(); render(); toast("حُفظ تعديل منشورك.");
+        relayPublishPost(p); closeModal(); render(); toast("حُفظ تعديل منشورك.");
       } else {
         const u=me();
         const post={id:++db.seq.memberPost,authorId:u?u.id:null,authorKey:u?("u:"+u.id):("g:"+guestId()),guestName:u?"":guestName,title,body,image,
@@ -2919,7 +2920,7 @@ document.addEventListener("submit", async e=>{
           .forEach(a=>notify(a.id,"منشور جديد",`نشر ${postAuthor(post)} منشورًا جديدًا: «${title}».`));
         if(!save()){ db.memberPosts=db.memberPosts.filter(x=>x.id!==post.id);
           return toast("مساحة التخزين في المتصفح ممتلئة — جرّب صورة أصغر أو دون صورة."); }
-        closeModal(); newsTab="members"; wallFilter="all"; go("wall"); toast("نُشر منشورك بنجاح.");
+        relayPublishPost(post); relayPresence(true); closeModal(); newsTab="members"; wallFilter="all"; go("wall"); toast("نُشر منشورك — يظهر الآن لكل مستخدمي التطبيق.");
       } }
     else if(kind==="member-comment"&&serverMode()){
       const guestName=readGuestName(str); if(guestName===null) return;
@@ -2939,7 +2940,7 @@ document.addEventListener("submit", async e=>{
       if(p.authorId&&(!u||p.authorId!==u.id))
         notify(p.authorId,"تعليق جديد على منشورك",`علّق ${commentAuthor(c)} على منشورك «${p.title}».`);
       expandedComments.add(p.id);
-      save(); render(); toast("نُشر تعليقك."); }
+      save(); relayPublishComment("post",p,c); render(); toast("نُشر تعليقك."); }
     else if(kind==="initiative-publish"&&serverMode()){
       const guestName=id?"":readGuestName(str); if(guestName===null) return;
       const title=str("title"), description=str("description");
@@ -2961,7 +2962,7 @@ document.addEventListener("submit", async e=>{
         if(!i||!me()||i.createdBy!==me().id) return toast("لا يمكنك تعديل هذه المبادرة.");
         Object.assign(i,{title,category:str("category"),description,
           goals:str("goals"),location:str("location"),updatedAt:new Date().toISOString()});
-        save(); closeModal(); render(); toast("حُفظ تعديل مبادرتك.");
+        save(); relayPublishInitiative(i); closeModal(); render(); toast("حُفظ تعديل مبادرتك.");
       } else {
         const u=me();
         const init={id:++db.seq.initiative,title,category:str("category"),description,
@@ -2972,7 +2973,7 @@ document.addEventListener("submit", async e=>{
         db.initiatives.push(init);
         db.users.filter(x=>x.role==="admin"&&x.status==="active"&&(!u||x.id!==u.id))
           .forEach(a=>notify(a.id,"مبادرة جديدة منشورة",`نشر ${initiativeAuthor(init)} مبادرة جديدة: «${title}».`));
-        save(); closeModal(); go("initiative",init.id);
+        save(); relayPublishInitiative(init); relayPresence(true); closeModal(); go("initiative",init.id);
         toast("نُشرت مبادرتك — يراها الجميع الآن."); } }
     else if(kind==="initiative-comment"&&serverMode()){
       const guestName=readGuestName(str); if(guestName===null) return;
@@ -2991,7 +2992,7 @@ document.addEventListener("submit", async e=>{
       i.comments=i.comments||[]; i.comments.push(c);
       if(i.createdBy&&(!u||i.createdBy!==u.id))
         notify(i.createdBy,"تعليق جديد على مبادرتك",`علّق ${commentAuthor(c)} على مبادرتك «${i.title}».`);
-      save(); render(); toast("نُشر تعليقك."); }
+      save(); relayPublishComment("initiative",i,c); render(); toast("نُشر تعليقك."); }
     else if(kind==="initiative-update"){ const i=db.initiatives.find(x=>x.id===id);
       i.updates.push({text:str("text"),by:me().id,at:new Date().toISOString()});
       if(fd.get("progress")!=="") i.progress=Math.min(100,Math.max(0,num("progress")));
@@ -3219,14 +3220,16 @@ async function api(path,opts={}){
   return data;
 }
 function serverStatusText(){
-  if(!serverMode()) return L("وضع محلي — البيانات في هذا المتصفح فقط","Mode local");
+  if(!serverMode()) return relayOnline===false
+    ? L("المزامنة التلقائية غير متصلة مؤقتًا","Synchronisation automatique hors ligne")
+    : L("مزامنة تلقائية مفعّلة — المنشورات والأعضاء يظهرون للجميع","Synchronisation automatique activée");
   return serverOnline===false ? L("تعذّر الاتصال بالخادم المركزي — يعمل محليًا مؤقتًا","Serveur injoignable")
     : L("متصل بالخادم المركزي — البيانات مشتركة بين الجميع","Connecté au serveur central");
 }
 function updateLocalModeBanner(){
   const el=document.getElementById("localModeBanner"); if(!el) return;
   let dismissed=0; try{ dismissed=+localStorage.getItem("imc_local_banner_dismissed")||0; }catch(e){}
-  const show=!serverMode() && (Date.now()-dismissed>24*60*60*1000);
+  const show=false; /* auto-sync-v16: relay replaces the local-mode warning */
   el.classList.toggle("hidden",!show);
 }
 function updateServerIndicator(){
@@ -3235,7 +3238,7 @@ function updateServerIndicator(){
   let el=document.getElementById("serverStatus");
   if(!el){ el=document.createElement("span"); el.id="serverStatus"; el.className="server-status"; bar.appendChild(el); }
   el.textContent=" • "+serverStatusText();
-  el.classList.toggle("online",serverMode()&&serverOnline!==false);
+  el.classList.toggle("online",(serverMode()&&serverOnline!==false)||(!serverMode()&&relayOnline!==false));
 }
 const mapReactions=item=>{ item.reactions=item.reactions||{};
   item.likes=Object.keys(item.reactions).map(k=>/^\d+$/.test(k)?+k:k); return item; };
@@ -3294,7 +3297,7 @@ function serverCard(){
       <input name="apiUrl" dir="ltr" placeholder="https://impact-makers-club-server.onrender.com" value="${esc(apiBase())}"></div>
       <div class="row"><button class="btn btn-gold">${L("حفظ والاتصال","Enregistrer et connecter")}</button>
       ${serverMode()?`<button type="button" class="btn btn-ghost" data-action="server-disconnect">${L("فصل الخادم والعودة للوضع المحلي","Déconnecter")}</button>`:""}</div>
-      <p class="meta">${L("الصق رابط الخادم بعد نشره (انظر docs/DEPLOY_AR.md في GitHub). عند الاتصال تصبح الحسابات والمنشورات والرسائل وطلبات الصداقة مشتركة بين كل الهواتف. اتركه فارغًا للوضع المحلي.","Collez l'URL du serveur déployé pour partager les données entre tous les téléphones.")}</p>
+      <p class="meta">${L("الصق رابط الخادم بعد نشره (انظر docs/DEPLOY_AR.md في GitHub). عند الاتصال تصبح الحسابات والمنشورات والرسائل وطلبات الصداقة مشتركة بين كل الهواتف. اتركه فارغًا للمزامنة التلقائية المؤقتة عبر قناة عامة للمنشورات والأعضاء فقط؛ الرسائل الخاصة تبقى محلية حتى نشر الخادم المركزي.","Collez l'URL du serveur déployé pour partager les données entre tous les téléphones.")}</p>
     </form></section>`;
 }
 function startServerSync(){
@@ -3306,11 +3309,209 @@ function startServerSync(){
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden) syncFromServer(); });
 }
 
+/* ---------- auto-sync-v16: automatic public-relay sync (ntfy.sh) ----------
+   Until the central server is deployed, posts/initiatives/comments/
+   reactions/member presence sync automatically between every user through
+   an obscure public ntfy topic. Payloads are AES-GCM encrypted with a key
+   derived from a passphrase in this file: that is obfuscation against
+   casual reading, NOT real security. NEVER send private messages,
+   passwords, emails or phone numbers through the relay. When a central
+   server URL is configured it takes precedence and the relay is off. */
+const RELAY_TOPIC="imc-impact-makers-club-x7k9q2m4z8p1";
+const RELAY_PASS="imc-relay-2026-impact-makers-ain-el-hadjel";
+const relayEnabled=()=>!serverMode();
+let relayOnline=null, relayLastPoll=0, relaySeen=new Set(), relayQueue=[], relayBusy=false, relayPresenceAt=0;
+try{ relaySeen=new Set(JSON.parse(localStorage.getItem("imc_relay_seen")||"[]")); }catch(e){}
+const relayDevice=()=>guestId();
+const relayName=()=>{ const u=me(); return u?u.name:(savedGuestName()||""); };
+const b64enc=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64dec=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+let relayKeyP=null;
+function relayKey(){ if(!relayKeyP) relayKeyP=crypto.subtle.digest("SHA-256",new TextEncoder().encode(RELAY_PASS))
+  .then(h=>crypto.subtle.importKey("raw",h,"AES-GCM",false,["encrypt","decrypt"])); return relayKeyP; }
+async function relayEncrypt(obj){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},await relayKey(),
+    new TextEncoder().encode(JSON.stringify(obj)));
+  return b64enc(iv)+"."+b64enc(ct);
+}
+async function relayDecrypt(s){
+  const [a,b]=String(s||"").split("."); if(!a||!b) throw new Error("bad");
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64dec(a)},await relayKey(),b64dec(b));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const relayStr=(v,n)=>String(v??"").slice(0,n);
+function relayPublish(type,data){
+  if(!relayEnabled()) return;
+  relayQueue.push({v:1,type,eventId:uid()+uid(),deviceId:relayDevice(),
+    at:new Date().toISOString(),data});
+  relayFlush();
+}
+async function relayFlush(){
+  if(relayBusy||!relayQueue.length) return; relayBusy=true;
+  try{ while(relayQueue.length){
+    const ev=relayQueue[0];
+    const body=await relayEncrypt(ev);
+    if(body.length>60000){ relayQueue.shift(); continue; }
+    const res=await fetch("https://ntfy.sh/"+RELAY_TOPIC,{method:"POST",body});
+    if(!res.ok) throw new Error("relay "+res.status);
+    relaySeen.add(ev.eventId); relayQueue.shift(); relayOnline=true;
+  } }catch(e){ relayOnline=false; }
+  finally{ relayBusy=false; relaySaveSeen(); updateServerIndicator(); }
+}
+function relaySaveSeen(){ try{ localStorage.setItem("imc_relay_seen",
+  JSON.stringify([...relaySeen].slice(-500))); }catch(e){} }
+function relayPresence(force){
+  const name=relayName(); if(!name||name.length<2||!relayEnabled()) return;
+  const now=Date.now(); if(!force&&now-relayPresenceAt<5*60*1000) return;
+  relayPresenceAt=now; const u=me();
+  relayPublish("member_presence",{name:relayStr(name,60),
+    role:u?u.role:"guest",gender:u?(u.gender||""):"",
+    wilaya:u?relayStr(u.wilaya||"",60):"",lastSeen:new Date().toISOString()});
+}
+const relayPostData=p=>({relayId:p.relayId||(p.relayId="rp_"+uid()+uid()),
+  title:relayStr(p.title,160),body:relayStr(p.body,4000),
+  image:(p.image&&p.image.startsWith("https://"))?relayStr(p.image,600):"",
+  authorName:relayStr(postAuthor(p),60),createdAt:p.createdAt,updatedAt:p.updatedAt||null});
+const relayPublishPost=p=>{ if(p) relayPublish("post_created",relayPostData(p)); save(); };
+const relayPublishPostDelete=p=>{ if(p&&p.relayId) relayPublish("post_deleted",{relayId:p.relayId}); };
+function relayPublishComment(kind,item,c){
+  if(!item||!c) return;
+  if(!item.relayId) item.relayId=(kind==="post"?"rp_":"ri_")+uid()+uid();
+  if(!c.relayId) c.relayId="rc_"+uid()+uid();
+  save();
+  relayPublish("comment",{kind,itemRelayId:item.relayId,relayId:c.relayId,
+    text:relayStr(c.text,1000),authorName:relayStr(commentAuthor(c),60),at:c.at});
+}
+function relayPublishReaction(kind,item){
+  if(!item) return;
+  if(!item.relayId) item.relayId=(kind==="post"?"rp_":"ri_")+uid()+uid();
+  save();
+  relayPublish("reaction",{kind,itemRelayId:item.relayId,
+    actor:relayDevice(),value:myReaction(item)});
+}
+const relayPublishInitiative=i=>{ if(!i) return;
+  if(!i.relayId) i.relayId="ri_"+uid()+uid(); save();
+  relayPublish("initiative_created",{relayId:i.relayId,title:relayStr(i.title,160),
+    category:relayStr(i.category,40),description:relayStr(i.description,4000),
+    goals:relayStr(i.goals||"",2000),location:relayStr(i.location||"",160),
+    authorName:relayStr(initiativeAuthor(i),60),createdAt:i.createdAt}); };
+function relayUpsertMember(ev){
+  const d=ev.data||{}, name=relayStr(d.name,60).trim(); if(name.length<2) return false;
+  if(ev.deviceId===relayDevice()) return false;
+  const gid="relay_"+String(ev.deviceId).replace(/[^A-Za-z0-9_-]/g,"").slice(0,40);
+  let g=(db.guests||[]).find(x=>x.id===gid);
+  if(!g){ g={id:gid,name,createdAt:ev.at,lastSeen:d.lastSeen||ev.at,
+    relayRole:d.role||"guest",gender:d.gender||"",wilaya:d.wilaya||""}; db.guests.push(g); return true; }
+  g.name=name; g.lastSeen=d.lastSeen||ev.at; g.relayRole=d.role||g.relayRole;
+  g.gender=d.gender||g.gender; g.wilaya=d.wilaya||g.wilaya; return true;
+}
+function relayMerge(ev){
+  if(!ev||ev.v!==1||!ev.eventId||relaySeen.has(ev.eventId)) return false;
+  relaySeen.add(ev.eventId);
+  const d=ev.data||{}; let changed=false;
+  const authorKey="g:relay_"+String(ev.deviceId||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,40);
+  if(ev.type==="member_presence"){ changed=relayUpsertMember(ev); }
+  else if(ev.type==="post_created"){
+    if(!d.relayId||!relayStr(d.body,4000)) return false;
+    relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.authorName,lastSeen:ev.at}});
+    let p=db.memberPosts.find(x=>x.relayId===d.relayId);
+    if(p){ if(ev.deviceId!==relayDevice()){ p.title=relayStr(d.title,160);
+      p.body=relayStr(d.body,4000); p.updatedAt=d.updatedAt||p.updatedAt; changed=true; } }
+    else if(ev.deviceId!==relayDevice()){
+      p={id:++db.seq.memberPost,relayId:d.relayId,authorId:null,authorKey,
+        guestName:relayStr(d.authorName,60)||"زائر",title:relayStr(d.title,160),
+        body:relayStr(d.body,4000),
+        image:(d.image&&String(d.image).startsWith("https://"))?relayStr(d.image,600):"",
+        createdAt:d.createdAt||ev.at,updatedAt:d.updatedAt||null,likes:[],reactions:{},comments:[]};
+      db.memberPosts.push(p); changed=true;
+      toast("منشور جديد من "+p.guestName);
+    }
+  }
+  else if(ev.type==="post_deleted"){
+    const before=db.memberPosts.length;
+    db.memberPosts=db.memberPosts.filter(x=>x.relayId!==d.relayId);
+    changed=db.memberPosts.length!==before;
+  }
+  else if(ev.type==="initiative_created"){
+    if(!d.relayId||!relayStr(d.title,160)) return false;
+    relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.authorName,lastSeen:ev.at}});
+    if(!db.initiatives.some(x=>x.relayId===d.relayId)&&ev.deviceId!==relayDevice()){
+      db.initiatives.push({id:++db.seq.initiative,relayId:d.relayId,
+        title:relayStr(d.title,160),category:relayStr(d.category,40)||"تطوعية",
+        description:relayStr(d.description,4000),goals:relayStr(d.goals,2000),
+        location:relayStr(d.location,160),status:"approved",progress:0,beneficiaries:0,
+        team:[],updates:[],results:"",createdBy:null,authorKey,
+        guestName:relayStr(d.authorName,60)||"زائر",likes:[],reactions:{},comments:[],
+        createdAt:d.createdAt||ev.at,updatedAt:null});
+      changed=true; toast("مبادرة جديدة من "+relayStr(d.authorName,60));
+    }
+  }
+  else if(ev.type==="comment"){
+    const item=d.kind==="post"?db.memberPosts.find(x=>x.relayId===d.itemRelayId)
+      :db.initiatives.find(x=>x.relayId===d.itemRelayId);
+    if(item&&d.relayId&&relayStr(d.text,1000)
+       &&!(item.comments||[]).some(c=>c.relayId===d.relayId)
+       &&ev.deviceId!==relayDevice()){
+      item.comments=item.comments||[];
+      item.comments.push({id:++db.seq.comment,relayId:d.relayId,userId:null,
+        guestName:relayStr(d.authorName,60)||"زائر",text:relayStr(d.text,1000),at:d.at||ev.at});
+      changed=true;
+    }
+  }
+  else if(ev.type==="reaction"){
+    const item=d.kind==="post"?db.memberPosts.find(x=>x.relayId===d.itemRelayId)
+      :db.initiatives.find(x=>x.relayId===d.itemRelayId);
+    if(item&&ev.deviceId!==relayDevice()){
+      normalizeReactions(item);
+      const actor="relay:"+String(d.actor||ev.deviceId).slice(0,60);
+      if(["like","love","support"].includes(d.value)) item.reactions[actor]=d.value;
+      else delete item.reactions[actor];
+      normalizeReactions(item); changed=true;
+    }
+  }
+  if(changed) save();
+  relaySaveSeen();
+  return changed;
+}
+async function relayPoll(){
+  if(!relayEnabled()) return false;
+  try{
+    const since=relayLastPoll?Math.max(0,relayLastPoll-60):"12h";
+    const res=await fetch("https://ntfy.sh/"+RELAY_TOPIC+"/json?poll=1&since="+since);
+    if(!res.ok) throw new Error("relay "+res.status);
+    const text=await res.text(); let changed=false, maxT=relayLastPoll;
+    for(const line of text.split("\n")){ if(!line.trim()) continue;
+      let msg; try{ msg=JSON.parse(line); }catch(e){ continue; }
+      if(msg.event!=="message"||!msg.message) continue;
+      if(msg.time) maxT=Math.max(maxT,msg.time);
+      try{ const ev=await relayDecrypt(msg.message);
+        if(relayMerge(ev)) changed=true; }catch(e){}
+    }
+    relayLastPoll=maxT||Math.floor(Date.now()/1000);
+    relayOnline=true; updateServerIndicator();
+    const ae=document.activeElement;
+    const typing=ae&&["INPUT","TEXTAREA","SELECT"].includes(ae.tagName)&&ae.value;
+    if(changed&&!typing) render(); else if(changed) renderNav();
+    return true;
+  }catch(e){ relayOnline=false; updateServerIndicator(); return false; }
+}
+function startRelaySync(){
+  if(!relayEnabled()) return;
+  relayPresence(true);
+  relayPoll();
+  setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); } },15000);
+  window.addEventListener("focus",()=>relayPoll());
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) relayPoll(); });
+}
+window.__imcRelay={merge:relayMerge,encrypt:relayEncrypt,decrypt:relayDecrypt,
+  publish:relayPublish,presence:relayPresence,topic:RELAY_TOPIC};
+
 /* ---------- Init ---------- */
 document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
 document.getElementById("favicon").href=window.IMC_LOGO;
 applyLang(); applyTheme(storedTheme() || (systemPrefersDark() ? "dark" : "light"), false);
-applyColorTheme(); render(); refreshInstallBtn(); startServerSync(); weatherRefresh();
+applyColorTheme(); render(); refreshInstallBtn(); startServerSync(); startRelaySync(); weatherRefresh();
 document.getElementById("localModeClose")?.addEventListener("click",()=>{
   try{ localStorage.setItem("imc_local_banner_dismissed",String(Date.now())); }catch(e){}
   updateLocalModeBanner();
