@@ -1,7 +1,7 @@
 "use strict";
 /* نادي صُنّاع الأثر – service worker: caches the app shell so the installed
    PWA opens fast and works offline. Bump CACHE_VERSION on every release. */
-const CACHE_VERSION = "imc-v22";
+const CACHE_VERSION = "imc-v23";
 const APP_SHELL = [
   "./",
   "./index.html",

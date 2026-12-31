@@ -3341,7 +3341,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
 /* ---------- chat-sync-v21 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
-const APP_VERSION="imc-v22"; /* chat-fix-v22 */
+const APP_VERSION="imc-v23"; /* auto-send-update-v23 */
 let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
@@ -3356,25 +3356,41 @@ function reloadForUpdate(newVersion){
 const versionNum=v=>{ const m=String(v||"").match(/v(\d+)/); return m?+m[1]:0; };
 async function checkForAppUpdate(manual){
   try{
-    /* chat-fix-v22: installed copies opened from an old pinned link froze on
-       that version forever (relative version.json). Always compare with the
-       main branch and jump to it when newer. */
-    const mainBase="https://raw.githack.com/kouidrewalid-web/impactmakersclub/main/";
-    let res=await fetch(mainBase+"version.json?t="+Date.now(),{cache:"no-store"}).catch(()=>null);
-    let fromMain=!!(res&&res.ok);
-    if(!fromMain) res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
-    if(!res.ok){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); return false; }
-    const data=await res.json().catch(()=>null);
-    if(data&&data.version&&versionNum(data.version)>versionNum(APP_VERSION)){
-      if(fromMain&&location.hostname.includes("githack")&&!location.pathname.includes("/main/")){
-        try{ if(sessionStorage.getItem("imc_jumped_for")!==data.version){
-          sessionStorage.setItem("imc_jumped_for",data.version);
-          localStorage.setItem("imc_just_updated",data.version);
+    /* auto-send-update-v23: githack main version.json can stay stale in CDN
+       cache (served imc-v21 while main was imc-v22), so installed apps never
+       saw the update. Check several fresh sources with cache-busting and
+       take the HIGHEST version reported by any of them. */
+    const ts=Date.now();
+    const sources=[
+      {url:"https://raw.githubusercontent.com/kouidrewalid-web/impactmakersclub/main/version.json?t="+ts,
+       app:"https://raw.githack.com/kouidrewalid-web/impactmakersclub/main/index.html"},
+      {url:"https://cdn.jsdelivr.net/gh/kouidrewalid-web/impactmakersclub@main/version.json?t="+ts,
+       app:"https://cdn.jsdelivr.net/gh/kouidrewalid-web/impactmakersclub@main/index.html"},
+      {url:"https://raw.githack.com/kouidrewalid-web/impactmakersclub/main/version.json?t="+ts,
+       app:"https://raw.githack.com/kouidrewalid-web/impactmakersclub/main/index.html"},
+      {url:"version.json?t="+ts, app:null}
+    ];
+    const results=await Promise.all(sources.map(async src=>{
+      try{ const r=await fetch(src.url,{cache:"no-store"});
+        if(!r.ok) return null;
+        const d=await r.json().catch(()=>null);
+        return d&&d.version?{version:d.version,app:src.app}:null;
+      }catch(e){ return null; }
+    }));
+    const found=results.filter(Boolean).sort((a,b)=>versionNum(b.version)-versionNum(a.version))[0];
+    if(!found){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); return false; }
+    if(versionNum(found.version)>versionNum(APP_VERSION)){
+      /* Jump to the freshest app copy (not an old pinned link) once per version. */
+      if(found.app&&!location.href.startsWith(found.app)){
+        try{ if(sessionStorage.getItem("imc_jumped_for")!==found.version){
+          sessionStorage.setItem("imc_jumped_for",found.version);
+          localStorage.setItem("imc_just_updated",found.version);
+          try{ save(); }catch(e){}
           toast(L("يوجد تحديث جديد — جارٍ تحديث التطبيق تلقائيًا…","Mise à jour disponible…"));
-          setTimeout(()=>location.replace(mainBase+"index.html?update="+data.version),1000);
+          setTimeout(()=>location.replace(found.app+"?update="+found.version+"&t="+Date.now()),1000);
           return true; } }catch(e){}
       }
-      reloadForUpdate(data.version); return true; }
+      reloadForUpdate(found.version); return true; }
     if(manual) toast(L("التطبيق محدّث — أنت على أحدث نسخة ("+APP_VERSION+").","Application à jour ("+APP_VERSION+")."));
   }catch(e){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); }
   return false;
