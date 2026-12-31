@@ -379,3 +379,88 @@ html[data-theme="dark"] .modal-backdrop{background:rgba(0,0,0,.68)}
   .fb-action{font-size:13.5px;padding:9px 4px}
   .composer-top textarea{font-size:16px}
 }
+
+/* facebook-social-v9: social bar, stories, reactions, presence, suggestions */
+.social-bar{max-width:760px;margin:0 auto 14px;padding:14px}
+.social-composer{display:flex;align-items:center;gap:11px;width:100%;font:inherit;text-align:start;
+  background:var(--surface-2);color:var(--muted);border:1.5px solid var(--border);border-radius:999px;
+  padding:8px 14px 8px 8px;transition:border-color .18s,transform .12s}
+html[dir="ltr"] .social-composer{padding:8px 8px 8px 14px}
+.social-composer:hover{border-color:var(--gold);color:var(--heading)}
+.social-composer:active{transform:scale(.99)}
+.social-composer-text{flex:1;font-weight:700}
+.social-shortcuts{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:12px}
+.social-shortcut{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;
+  font:inherit;background:var(--surface);color:var(--ink);border:1.5px solid var(--border);border-radius:14px;
+  padding:12px 5px;transition:border-color .18s,transform .12s}
+.social-shortcut:hover{border-color:var(--gold)}
+.social-shortcut:active{transform:scale(.97)}
+.social-shortcut .ic-svg{width:26px;height:26px;color:var(--gold)}
+.social-shortcut strong{color:var(--heading);font-size:14.5px;line-height:1.35}
+.social-shortcut span{color:var(--muted);font-size:12px;line-height:1.35}
+.shortcut-badge{position:absolute;top:-7px;inset-inline-end:-5px;background:var(--red);color:#fff!important;
+  border-radius:999px;min-width:21px;height:21px;font-size:12px!important;font-weight:800;
+  display:flex;align-items:center;justify-content:center;padding:0 6px;z-index:2}
+.stories-card{max-width:760px;margin:0 auto 14px;padding:14px 16px}
+.stories-card h3{margin:0 0 10px;display:flex;align-items:center;gap:7px}
+.stories-card h3 .ic-svg{color:var(--gold)}
+.stories-row{display:flex;gap:16px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:thin}
+.story{display:flex;flex-direction:column;align-items:center;gap:2px;flex:0 0 auto;width:78px;
+  background:none;border:0;font:inherit;color:var(--ink);padding:0}
+.story strong{color:var(--heading);font-size:14px;max-width:78px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.story .meta{font-size:12px}
+.story-ring{position:relative;width:68px;height:68px;border-radius:50%;padding:3px;
+  background:conic-gradient(from 210deg,var(--gold),var(--green-700),var(--gold-light),var(--gold))}
+.story-avatar{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;
+  overflow:hidden;background:linear-gradient(145deg,var(--green-800),var(--green-700));color:var(--gold-light);
+  border:3px solid var(--surface);font-weight:800;font-size:21px}
+.story-avatar img{width:100%;height:100%;object-fit:cover}
+.avatar-wrap{position:relative;display:inline-flex;flex:0 0 auto}
+.presence-dot{position:absolute;bottom:1px;inset-inline-end:1px;width:14px;height:14px;border-radius:50%;
+  background:#22c55e;border:2.5px solid var(--surface);z-index:2}
+.story-ring .presence-dot{bottom:3px;inset-inline-end:3px}
+.presence-label{color:var(--muted);font-size:12.5px}
+.presence-label.active{color:#15803d;font-weight:800}
+html[data-theme="dark"] .presence-label.active{color:#4ade80}
+.reaction-wrap{position:relative;display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.fb-actions .reaction-wrap{flex:1;justify-content:center}
+.reaction-main.reaction-like{color:#1877f2;border-color:#bcd7fb;background:#eef5ff}
+.reaction-main.reaction-love{color:var(--red-ink);border-color:var(--tag-red-border);background:var(--like-liked-bg)}
+.reaction-main.reaction-support{color:var(--gold-ink);border-color:var(--gold-light);background:var(--tag-gold-bg)}
+.reaction-main .ic-svg{fill:currentColor}
+html[data-theme="dark"] .reaction-main.reaction-like{color:#7db4ff;border-color:#2b4a73;background:#14263d}
+.reaction-expand{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;
+  background:var(--surface);border:1.5px solid var(--border);color:var(--gold-ink);transition:border-color .18s,transform .12s}
+.reaction-expand:hover{border-color:var(--gold)}
+.reaction-expand:active{transform:scale(.94)}
+.reaction-picker{display:inline-flex;gap:6px;flex-wrap:wrap;background:var(--surface-2);
+  border:1.5px solid var(--gold-light);border-radius:999px;padding:5px;box-shadow:var(--shadow)}
+.reaction-option{display:inline-flex;align-items:center;gap:5px;border:1.5px solid var(--border);background:var(--surface);
+  color:var(--muted);border-radius:999px;padding:6px 11px;font-weight:800;font-size:13.5px;transition:transform .12s,border-color .18s}
+.reaction-option:hover{transform:translateY(-1px);border-color:var(--gold)}
+.reaction-option.reaction-like{color:#1877f2}
+.reaction-option.reaction-love{color:var(--red-ink)}
+.reaction-option.reaction-support{color:var(--gold-ink)}
+.reaction-option.selected{border-color:currentColor;background:var(--green-100)}
+.reaction-option.selected .ic-svg{fill:currentColor}
+html[data-theme="dark"] .reaction-option.reaction-like{color:#7db4ff}
+.reaction-summary{display:inline-flex;gap:10px;flex-wrap:wrap;align-items:center}
+.reaction-count{display:inline-flex;align-items:center;gap:4px;font-weight:800}
+.reaction-count.reaction-like{color:#1877f2}
+.reaction-count.reaction-love{color:var(--red-ink)}
+.reaction-count.reaction-support{color:var(--gold-ink)}
+.reaction-count .ic-svg{fill:currentColor}
+html[data-theme="dark"] .reaction-count.reaction-like{color:#7db4ff}
+.request-actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px}
+.request-big{flex:1;min-height:48px;font-size:15.5px}
+.chat-row.unread .chat-row-top strong{font-weight:900}
+.chat-send input{background:var(--surface-2)}
+.chat-send input:focus{background:var(--surface)}
+@media(max-width:620px){
+  .social-shortcuts{gap:7px}
+  .social-shortcut{padding:10px 3px}
+  .social-shortcut strong{font-size:13px}
+  .social-shortcut span{font-size:11px}
+  .reaction-picker{border-radius:18px;justify-content:center}
+  .request-big{flex:1 1 42%}
+}

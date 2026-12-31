@@ -1,5 +1,7 @@
 "use strict";
-/* facebook-tasbih-v8: automatic tasbih counter, friend requests between members,
+/* facebook-social-v9: Facebook-like social bar, stories, reactions (like/love/support),
+   people-you-may-know suggestions, big friend-request cards, presence (lastSeen).
+   facebook-tasbih-v8: automatic tasbih counter, friend requests between members,
    Facebook-style posts wall (composer, feed filters, share, inline comments, profiles).
    dark-mode-v7: light/dark theme toggle (persisted, system-aware, no flash).
    open-chat-v6: Messenger-style 1-to-1 chat open to ANY person (guest, pending, member, admin) — no account needed.
@@ -29,7 +31,7 @@ const I18N = {
     publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك.",
     yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب.",chatOpen:"المحادثات مفتوحة للجميع — دون حاجة إلى حساب.",darkMode:"الوضع الليلي",lightMode:"الوضع النهاري",
     wall:"المنشورات",people:"الأصدقاء",tasbih:"التسبيح",more:"المزيد",friends:"الأصدقاء",friendRequests:"طلبات الصداقة",
-    discoverPeople:"اكتشاف الأعضاء",addFriend:"إضافة صديق",share:"مشاركة",whatsOnMind:"بم تفكر؟ شارك أثرًا أو فكرة…"},
+    discoverPeople:"اكتشاف الأعضاء",addFriend:"إضافة صديق",share:"مشاركة",whatsOnMind:"بم تفكر؟ شارك أثرًا أو فكرة…",stories:"قصص الأعضاء",suggestions:"أشخاص قد تعرفهم",recentlyActive:"نشط مؤخرًا",lastSeen:"آخر ظهور"},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
     initiatives:"Initiatives",gallery:"Galerie",messages:"Messages",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
@@ -41,7 +43,7 @@ const I18N = {
     memberPosts:"Publications des membres",publishPost:"Publier",like:"J'aime",comments:"Commentaires",noResults:"Aucun résultat.",
     yourName:"Votre nom (affiché avec votre publication)",guest:"Visiteur",publishOpen:"Publication ouverte à tous — sans compte.",chatOpen:"Messagerie ouverte à tous — sans compte.",darkMode:"Mode sombre",lightMode:"Mode clair",
     wall:"Publications",people:"Amis",tasbih:"Tasbih",more:"Plus",friends:"Amis",friendRequests:"Demandes d'ami",
-    discoverPeople:"Découvrir les membres",addFriend:"Ajouter un ami",share:"Partager",whatsOnMind:"À quoi pensez-vous ?"}
+    discoverPeople:"Découvrir les membres",addFriend:"Ajouter un ami",share:"Partager",whatsOnMind:"À quoi pensez-vous ?",stories:"Stories des membres",suggestions:"Personnes que vous connaissez peut-être",recentlyActive:"Actif récemment",lastSeen:"Vu pour la dernière fois"}
 };
 let lang = localStorage.getItem(LANG_KEY) || "ar";
 const t = k => (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k;
@@ -67,6 +69,8 @@ const ICON_PATHS = {
   ticket:'<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/><path d="M13 5v2"/><path d="M13 11v2"/><path d="M13 17v2"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   heart:'<path d="M19.5 12.6 12 20l-7.5-7.4A5 5 0 1 1 12 6.2a5 5 0 1 1 7.5 6.4z"/>',
+  thumbsUp:'<path d="M7 22V11"/><path d="M7 11l4.2-7.2c1.6 0 2.8 1.2 2.8 2.8L13.4 11H20a2 2 0 0 1 2 2.4l-1.2 6A2 2 0 0 1 18.8 21H7"/><path d="M3 11v11"/>',
+  star:'<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/>',
   comment:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   edit:'<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
   trash:'<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>',
@@ -198,6 +202,20 @@ db.seq.comment = db.seq.comment || 0;
   if(!Array.isArray(i.updates)) i.updates=[];
   if(i.status==="proposed") i.status="approved"; /* previously proposed = now published */
 });
+/* facebook-social-v9: reactions map + presence lastSeen */
+function normalizeReactions(item){
+  const hadReactions=item.reactions&&typeof item.reactions==="object"&&!Array.isArray(item.reactions);
+  if(!hadReactions){ item.reactions={};
+    (item.likes||[]).forEach(a=>{ item.reactions[String(a)]="like"; }); }
+  Object.keys(item.reactions).forEach(k=>{
+    if(!["like","love","support"].includes(item.reactions[k])) delete item.reactions[k]; });
+  item.likes=Object.keys(item.reactions).map(k=>/^\d+$/.test(k)?+k:k);
+  return item.reactions;
+}
+db.memberPosts.forEach(normalizeReactions);
+(db.initiatives||[]).forEach(normalizeReactions);
+(db.users||[]).forEach(u=>{ if(!u.lastSeen) u.lastSeen=u.createdAt||null; });
+(db.guests||[]).forEach(g=>{ if(!g.lastSeen) g.lastSeen=g.createdAt||null; });
 save();
 
 const me = () => db.users.find(u=>u.id===db.sessionUserId) || null;
@@ -227,22 +245,40 @@ function ensureGuestProfile(name){
 const myChatKey = () => { const u=me(); return u ? "u:"+u.id : "g:"+guestId(); };
 function myIdentity(){
   const u=me();
-  if(u) return {key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||""};
+  if(u) return {key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",lastSeen:u.lastSeen||null};
   const g=ensureGuestProfile();
-  return g ? {key:"g:"+g.id,kind:"guest",id:g.id,name:g.name} : null;
+  return g ? {key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,lastSeen:g.lastSeen||null} : null;
 }
 function identityByKey(key){
   key=idKey(key);
   if(key.startsWith("u:")){ const u=db.users.find(x=>x.id===+key.slice(2));
-    return u?{key,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||""}:null; }
+    return u?{key,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",lastSeen:u.lastSeen||null}:null; }
   if(key.startsWith("g:")){ const g=(db.guests||[]).find(x=>x.id===key.slice(2));
-    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest")}; }
+    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest"),lastSeen:g?(g.lastSeen||null):null}; }
   return null;
 }
 const allIdentities = () => [
-  ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||""})),
-  ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name}))
+  ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",lastSeen:u.lastSeen||null})),
+  ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,lastSeen:g.lastSeen||null}))
 ];
+/* presence: honest lastSeen in this browser copy (not real cross-device online) */
+function touchPresence(){
+  const now=Date.now();
+  const u=me();
+  const rec=u || (db.guests||[]).find(g=>g.id===guestId());
+  if(!rec) return;
+  if(!rec.lastSeen || now-new Date(rec.lastSeen).getTime()>60000){
+    rec.lastSeen=new Date(now).toISOString(); save();
+  }
+}
+const isRecentlyActive = x => !!(x&&x.lastSeen&&Date.now()-new Date(x.lastSeen).getTime()<5*60000);
+function presenceLabel(x){
+  if(!x||!x.lastSeen) return "";
+  if(isRecentlyActive(x)) return t("recentlyActive");
+  return t("lastSeen")+" "+fmtDate(x.lastSeen);
+}
+const presenceDot = x => isRecentlyActive(x)
+  ? `<span class="presence-dot" title="${esc(t("recentlyActive"))}" aria-label="${esc(t("recentlyActive"))}"></span>` : "";
 /* author display name for initiatives / member posts / comments (account or guest) */
 const authorNameOf = (accountId, guestName) =>
   accountId ? userName(accountId) : (guestName || t("guest"));
@@ -321,6 +357,7 @@ function renderNav(){
 }
 function go(r,arg){ if(r!=="tasbih") stopTasbihAuto(); route=r; routeArg=arg??null; render(); window.scrollTo({top:0}); }
 function render(){
+  touchPresence();
   renderNav();
   const v=document.getElementById("view");
   const views={home:viewHome,news:viewNews,activities:viewActivities,initiatives:viewInitiatives,
@@ -362,11 +399,7 @@ function activityCard(a){
 const INIT_STATUS={approved:"منشورة",in_progress:"قيد التنفيذ",completed:"منجزة",hidden:"مخفية",rejected:"مرفوضة"};
 const initiativeVisible=i=>{ const u=me();
   return (i.status!=="hidden"&&i.status!=="rejected")||isAdmin()||(u&&i.createdBy===u.id); };
-function initiativeLikeBtn(i){
-  const liked=(i.likes||[]).includes(actorId());
-  return `<button class="like-btn ${liked?"liked":""}" data-action="initiative-like" data-id="${i.id}"
-    aria-label="${esc(t("like"))}" aria-pressed="${!!liked}">${icon("heart","ic-sm")} ${(i.likes||[]).length}</button>`;
-}
+function initiativeLikeBtn(i){ return reactionControl("initiative",i); }
 function initiativeCard(i){
   return `<article class="card"><span class="tag">${icon("sprout","ic-sm")} ${esc(i.category)}</span>
     <span class="tag gold">${INIT_STATUS[i.status]||esc(i.status)}</span>
@@ -378,6 +411,128 @@ function initiativeCard(i){
     <div class="row post-actions">${initiativeLikeBtn(i)}
       <button class="btn btn-ghost btn-sm" data-nav="initiative" data-arg="${i.id}">${icon("comment","ic-sm")} ${esc(t("comments"))} (${(i.comments||[]).length})</button>
       <button class="btn btn-sm" data-nav="initiative" data-arg="${i.id}">التفاصيل والانضمام</button></div></article>`;
+}
+
+/* ---------- facebook-social-v9: reactions, social bar, stories ---------- */
+const REACTIONS=[
+  ["like","أعجبني","J'aime","thumbsUp"],
+  ["love","أحببته","J'adore","heart"],
+  ["support","رائع / أدعمه","Je soutiens","star"]
+];
+const reactionLabel = v => { const r=REACTIONS.find(x=>x[0]===v); return r?(lang==="fr"?r[2]:r[1]):t("like"); };
+const reactionIcon = v => (REACTIONS.find(x=>x[0]===v)||REACTIONS[0])[3];
+const expandedReactions = new Set();
+function reactionCounts(item){
+  const r=normalizeReactions(item), out={like:0,love:0,support:0};
+  Object.values(r).forEach(v=>{ if(out[v]!=null) out[v]++; });
+  return out;
+}
+const totalReactions = item => Object.keys(normalizeReactions(item)).length;
+const myReaction = item => normalizeReactions(item)[String(actorId())]||null;
+function reactionSummary(item){
+  const c=reactionCounts(item);
+  const parts=REACTIONS.filter(([v])=>c[v]>0).map(([v])=>
+    `<span class="reaction-count reaction-${v}">${icon(reactionIcon(v),"ic-sm")} ${c[v]}</span>`);
+  return parts.length?parts.join(""):`<span class="reaction-count">${icon("thumbsUp","ic-sm")} 0</span>`;
+}
+function reactionControl(kind,item){
+  const mine=myReaction(item), total=totalReactions(item);
+  const key=kind+":"+item.id, open=expandedReactions.has(key), c=reactionCounts(item);
+  const mainLabel=mine?reactionLabel(mine):reactionLabel("like");
+  return `<span class="reaction-wrap">
+    <button class="like-btn reaction-main ${mine?"liked reaction-"+mine:""}" data-action="reaction-main"
+      data-kind="${kind}" data-id="${item.id}" aria-label="${esc(mainLabel)}" aria-pressed="${!!mine}">
+      ${icon(mine?reactionIcon(mine):"thumbsUp","ic-sm")} ${esc(mainLabel)}${total?` (${total})`:""}</button>
+    <button class="reaction-expand" data-action="reaction-picker" data-kind="${kind}" data-id="${item.id}"
+      aria-expanded="${open}" aria-label="${lang==="fr"?"Choisir une réaction":"اختيار تفاعل"}">${icon("sparkles","ic-sm")}</button>
+    ${open?`<span class="reaction-picker" role="group" aria-label="${lang==="fr"?"Réactions":"التفاعلات"}">
+      ${REACTIONS.map(([v])=>`<button class="reaction-option reaction-${v} ${mine===v?"selected":""}"
+        data-action="reaction-set" data-kind="${kind}" data-id="${item.id}" data-v="${v}"
+        aria-pressed="${mine===v}">${icon(reactionIcon(v),"ic-sm")} ${esc(reactionLabel(v))} (${c[v]})</button>`).join("")}
+    </span>`:""}
+  </span>`;
+}
+function toggleReaction(kind,id,value){
+  const item=kind==="post"?db.memberPosts.find(x=>x.id===id)
+    :db.initiatives.find(x=>x.id===id);
+  if(!item) return;
+  if(kind==="initiative"&&!initiativeVisible(item)) return;
+  normalizeReactions(item);
+  const aid=String(actorId()), mine=item.reactions[aid]||null;
+  const next=value||mine||"like";
+  if(mine===next) delete item.reactions[aid]; else item.reactions[aid]=next;
+  normalizeReactions(item);
+  expandedReactions.delete(kind+":"+id);
+  save(); render();
+}
+function socialShortcuts(){
+  const u=me(), unread=unreadChatCount(), pending=pendingIncomingCount();
+  const myName=u?u.name:(savedGuestName()||t("guest"));
+  const badge=n=>n?`<span class="shortcut-badge">${n>99?"99+":n}</span>`:"";
+  return `<section class="social-bar card" aria-label="${lang==="fr"?"Réseau social du club":"التواصل الاجتماعي في النادي"}">
+    <button class="social-composer" data-nav="wall">
+      <span class="avatar" aria-hidden="true">${esc(initials(myName))}</span>
+      <span class="social-composer-text">${esc(t("whatsOnMind"))}</span>
+      ${icon("edit","ic-sm")}
+    </button>
+    <div class="social-shortcuts">
+      <button class="social-shortcut" data-nav="wall">${icon("news")}<strong>${esc(t("wall"))}</strong>
+        <span>${lang==="fr"?"Publier et réagir":"انشر وتفاعل"}</span></button>
+      <button class="social-shortcut" data-nav="messages">${icon("chat")}${badge(unread)}
+        <strong>${lang==="fr"?"Messages":"الرسائل"}</strong>
+        <span>${unread?unread+" "+(lang==="fr"?"non lu(s)":"غير مقروءة"):(lang==="fr"?"Discuter avec tous":"راسل أي شخص")}</span></button>
+      <button class="social-shortcut" data-action="open-friend-requests">${icon("userPlus")}${badge(pending)}
+        <strong>${esc(t("friendRequests"))}</strong>
+        <span>${u?(pending?pending+" "+(lang==="fr"?"en attente":"بانتظارك"):(lang==="fr"?"Voir les demandes":"عرض الطلبات"))
+                  :(lang==="fr"?"Inscrivez-vous pour ajouter":"سجّل حسابك لإضافة أصدقاء")}</span></button>
+      <button class="social-shortcut" data-action="open-friends">${icon("users")}
+        <strong>${esc(t("friends"))}</strong>
+        <span>${u?friendCount(u.id)+" "+esc(t("friends")):(lang==="fr"?"Découvrir les membres":"اكتشف الأعضاء")}</span></button>
+    </div>
+  </section>`;
+}
+function storiesHtml(){
+  const byAuthor=new Map();
+  const consider=(key,name,at,route,arg,image,typeLabel)=>{
+    if(!name||!at) return;
+    const prev=byAuthor.get(key);
+    if(!prev||new Date(at)>new Date(prev.at))
+      byAuthor.set(key,{key,name,at,route,arg,image:image||"",typeLabel});
+  };
+  db.memberPosts.forEach(p=>{
+    const key=p.authorKey||(p.authorId?"u:"+p.authorId:"name:"+postAuthor(p));
+    consider(key,postAuthor(p),p.createdAt,"memberpost",p.id,safeImg(p.image),
+      lang==="fr"?"Publication":"منشور");
+  });
+  db.initiatives.filter(initiativeVisible).forEach(i=>{
+    if(!(i.createdBy||i.guestName)) return;
+    const key=i.authorKey||(i.createdBy?"u:"+i.createdBy:"name:"+initiativeAuthor(i));
+    consider(key,initiativeAuthor(i),i.createdAt,"initiative",i.id,"",
+      lang==="fr"?"Initiative":"مبادرة");
+  });
+  const stories=[...byAuthor.values()]
+    .sort((a,b)=>new Date(b.at)-new Date(a.at)).slice(0,12);
+  if(!stories.length) return `<section class="stories-card card">
+    <h3>${icon("sparkles","ic-sm")} ${esc(t("stories"))}</h3>
+    <p class="meta">${lang==="fr"
+      ?"Les stories des membres apparaîtront ici dès la première publication ou initiative."
+      :"ستظهر قصص الأعضاء هنا عند أول منشور أو مبادرة — انشر الآن لتظهر قصتك."}</p>
+    <button class="btn btn-gold btn-sm" data-nav="wall">${icon("plus","ic-sm")} ${esc(t("publishPost"))}</button>
+  </section>`;
+  return `<section class="stories-card card">
+    <h3>${icon("sparkles","ic-sm")} ${esc(t("stories"))}</h3>
+    <div class="stories-row">${stories.map(st=>{
+      const ident=(st.key.startsWith("u:")||st.key.startsWith("g:"))?identityByKey(st.key):null;
+      return `<button class="story" data-nav="${st.route}" data-arg="${st.arg}"
+        aria-label="${esc(st.name)} — ${esc(st.typeLabel)}">
+        <span class="story-ring"><span class="story-avatar">
+          ${st.image?`<img src="${esc(st.image)}" alt="" loading="lazy">`:esc(initials(st.name))}
+        </span>${ident?presenceDot(ident):""}</span>
+        <strong>${esc(st.name.split(" ")[0])}</strong>
+        <span class="meta">${esc(st.typeLabel)}</span>
+      </button>`; }).join("")}
+    </div>
+  </section>`;
 }
 function viewHome(){
   const s=stats(), now=Date.now();
@@ -396,12 +551,9 @@ function viewHome(){
         <button class="btn btn-ghost" data-nav="activities">${esc(t("activities"))}</button>
         <button class="btn btn-ghost" data-nav="initiatives">${esc(t("initiatives"))}</button>
       </div></section>
-    <div class="quick-grid">
-      <button class="quick-card" data-nav="wall">${icon("news")}<strong>${esc(t("wall"))}</strong><span>${lang==="fr"?"Publier et interagir":"انشر وتفاعل مع الجميع"}</span></button>
-      <button class="quick-card" data-nav="people">${icon("userPlus")}<strong>${esc(t("people"))}</strong><span>${pendingIncomingCount()?pendingIncomingCount()+" "+(lang==="fr"?"demande(s) en attente":"طلب صداقة بانتظارك"):(lang==="fr"?"Trouver des membres":"ابحث عن الأعضاء وأضف أصدقاء")}</span></button>
-      <button class="quick-card" data-nav="tasbih">${icon("beads")}<strong>${esc(t("tasbih"))}</strong><span>${lang==="fr"?"Compteur automatique":"مسبحة تلقائية — اليوم: "+tasbihTodayCount()}</span></button>
-      <button class="quick-card" data-nav="messages">${icon("chat")}<strong>${esc(t("messages"))}</strong><span>${lang==="fr"?"Discuter avec tout le monde":"راسل أي شخص"}</span></button>
-    </div>
+    ${socialShortcuts()}
+    ${storiesHtml()}
+    ${wallComposer()}
     <h2 class="section">${esc(t("stats"))}</h2>
     <div class="stats">${stat(s.members,"members","users")}${stat(s.initiativesDone,"initiativesDone","target")}
       ${stat(s.beneficiaries,"beneficiaries","heart")}${stat(s.volHours,"volHours","clock")}
@@ -416,11 +568,7 @@ function viewHome(){
 /* ---------- News & member posts ---------- */
 const initials = name => String(name||"ع").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
 const safeImg = url => /^(https?:\/\/|data:image\/)/i.test(String(url||"").trim()) ? String(url).trim() : "";
-function likeBtn(p){
-  const liked=(p.likes||[]).includes(actorId());
-  return `<button class="like-btn ${liked?"liked":""}" data-action="member-post-like" data-id="${p.id}"
-    aria-label="${esc(t("like"))}" aria-pressed="${!!liked}">${icon("heart","ic-sm")} ${(p.likes||[]).length}</button>`;
-}
+function likeBtn(p){ return reactionControl("post",p); }
 function commentListHtml(p){
   const comments=[...(p.comments||[])].sort((a,b)=>new Date(a.at)-new Date(b.at));
   return `${comments.length?comments.map(c=>`<div class="fb-comment">
@@ -455,7 +603,7 @@ function memberPostCard(p, full=false){
     ${p.title?`<h3>${esc(p.title)}</h3>`:""}
     ${img?`<img class="post-img" src="${esc(img)}" alt="" loading="lazy">`:""}
     <div class="fb-post-body">${full?nl2br(p.body):esc(p.body.slice(0,400))+(p.body.length>400?"…":"")}</div>
-    <div class="fb-counts"><span>${icon("heart","ic-sm")} ${(p.likes||[]).length}</span>
+    <div class="fb-counts"><span class="reaction-summary">${reactionSummary(p)}</span>
       <span>${icon("comment","ic-sm")} ${(p.comments||[]).length} ${esc(t("comments"))}</span></div>
     <div class="fb-actions">
       ${likeBtn(p)}
@@ -673,6 +821,7 @@ function viewInitiativeDetail(){
     <h3>فريق العمل (${i.team.length})</h3>
     <p>${i.team.length?i.team.map(id=>`<span class="tag">${esc(userName(id))}</span>`).join(" "):"لم ينضم أحد بعد — كن أول المنضمين."}</p>
     <div class="row post-actions">${initiativeLikeBtn(i)}
+      <span class="reaction-summary">${reactionSummary(i)}</span>
       <span class="tag">${icon("comment","ic-sm")} ${esc(t("comments"))} (${comments.length})</span>
       ${mine?`<button class="btn btn-ghost btn-sm" data-action="initiative-edit" data-id="${i.id}">${icon("edit","ic-sm")} تعديل</button>`:""}
       ${(mine||isAdmin())?`<button class="btn btn-danger btn-sm" data-action="initiative-delete" data-id="${i.id}">${icon("trash","ic-sm")} حذف</button>`:""}
@@ -792,10 +941,11 @@ function contactsHtml(query){
       : (lang==="fr"?"Aucun contact ne correspond à votre recherche.":"لا جهة اتصال مطابقة لبحثك.")}</div>`;
   return `<div class="chat-list">${rows.map(({x,last,unread})=>`
     <button class="chat-row ${unread?"unread":""}" data-nav="chat" data-arg="${esc(x.key)}">
-      <span class="avatar">${esc(initials(x.name))}</span>
+      <span class="avatar-wrap"><span class="avatar">${esc(initials(x.name))}</span>${presenceDot(x)}</span>
       <span class="chat-row-main">
         <span class="chat-row-top"><strong>${esc(x.name)}</strong>${roleBadge(x)}
           ${last?`<span class="chat-time">${sameDay(last.at,new Date().toISOString())?fmtTime(last.at):fmtDay(last.at)}</span>`:""}</span>
+        ${presenceLabel(x)?`<span class="presence-label ${isRecentlyActive(x)?"active":""}">${esc(presenceLabel(x))}</span>`:""}
         <span class="chat-preview">${last
           ? esc((last.from===mine.key?(lang==="fr"?"Vous : ":"أنت: "):"")+last.text)
           : (lang==="fr"?"Commencer la conversation":"ابدأ المحادثة")}</span>
@@ -806,7 +956,7 @@ function contactsHtml(query){
 let contactQuery="";
 function viewMessages(){
   const mine=myIdentity(); if(!mine) return guestChatSetup();
-  return `<h2 class="section">${icon("chat")} ${esc(t("messages"))}</h2>
+  return `<h2 class="section">${icon("chat")} ${lang==="fr"?"Messages":"الرسائل"}${unreadChatCount()?` (${unreadChatCount()})`:""}</h2>
   ${chatIdentityBar(mine)}
   <div class="search-box">${icon("search")}
     <input id="contactSearch" type="search" autocomplete="off" value="${esc(contactQuery)}"
@@ -831,12 +981,13 @@ function viewChatThread(){
     return sep+`<div class="bubble-row ${m.from===mine.key?"mine":"theirs"}">
       <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}</span></div></div>`;
   }).join("");
-  const sub = other.kind==="guest" ? esc(t("guest"))
+  const subBase = other.kind==="guest" ? esc(t("guest"))
     : `${other.wilaya?esc(other.wilaya)+" • ":""}${other.role==="admin"?(lang==="fr"?"Admin du club":"مسؤول النادي"):(lang==="fr"?"Personne inscrite":"شخص مسجل في النادي")}`;
+  const sub = presenceLabel(other) ? subBase+" • "+esc(presenceLabel(other)) : subBase;
   return `<section class="chat-wrap">
     <div class="chat-head">
       <button class="icon-btn chat-back" data-nav="messages" aria-label="${esc(t("messages"))}">${icon("back")}</button>
-      <span class="avatar">${esc(initials(other.name))}</span>
+      <span class="avatar-wrap"><span class="avatar">${esc(initials(other.name))}</span>${presenceDot(other)}</span>
       <div class="chat-head-main"><strong>${esc(other.name)}</strong>
         <span class="meta">${sub}</span></div>
       ${roleBadge(other)}
@@ -1109,7 +1260,7 @@ function adminInitiatives(){
     <div style="height:12px"></div><div class="table-wrap"><table>
     <tr><th>المبادرة</th><th>الحالة</th><th>الفريق</th><th>إجراءات</th></tr>
     ${db.initiatives.map(i=>`<tr><td><b>${esc(i.title)}</b>${(i.createdBy||i.guestName)?`<br><span class="meta">نشرها ${esc(initiativeAuthor(i))}</span>`:""}
-        <br><span class="meta">${icon("heart","ic-sm")} ${(i.likes||[]).length} • ${icon("comment","ic-sm")} ${(i.comments||[]).length}</span></td>
+        <br><span class="meta">${icon("thumbsUp","ic-sm")} ${totalReactions(i)} • ${icon("comment","ic-sm")} ${(i.comments||[]).length}</span></td>
       <td>${INIT_STATUS[i.status]||esc(i.status)} • ${i.progress||0}%</td><td>${i.team.length}</td>
       <td><div class="row">
         <button class="btn btn-ghost btn-sm" data-nav="initiative" data-arg="${i.id}">عرض</button>
@@ -1147,7 +1298,7 @@ function adminMemberPosts(){
   ${[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(p=>`<tr>
     <td><b>${esc(p.title)}</b><br><span class="meta">${fmtDate(p.createdAt)}</span></td>
     <td>${esc(postAuthor(p))}</td>
-    <td>${icon("heart","ic-sm")} ${(p.likes||[]).length} • ${icon("comment","ic-sm")} ${(p.comments||[]).length}</td>
+    <td>${icon("thumbsUp","ic-sm")} ${totalReactions(p)} • ${icon("comment","ic-sm")} ${(p.comments||[]).length}</td>
     <td><div class="row">
       <button class="btn btn-ghost btn-sm" data-nav="memberpost" data-arg="${p.id}">عرض</button>
       <button class="btn btn-danger btn-sm" data-action="member-post-delete" data-id="${p.id}">${icon("trash","ic-sm")} حذف</button>
@@ -1279,17 +1430,23 @@ function acceptFriendRequest(otherId){
     L(`${u.name} قبل طلب صداقتك — أصبحتما صديقين.`,`${u.name} a accepté votre demande.`),{friendFrom:u.id});
   save(); render(); toast(L("أصبحتما صديقين.","Vous êtes maintenant amis."));
 }
-function personCard(u){
+function personCard(u,mode=""){
   const mutual = me() ? friendsOf(me().id).filter(id=>friendsOf(u.id).includes(id)).length : 0;
   return `<article class="card person-card">
     <button class="person-main" data-nav="profile" data-arg="${u.id}">
-      <span class="avatar lg" aria-hidden="true">${esc(initials(u.name))}</span>
+      <span class="avatar-wrap"><span class="avatar lg" aria-hidden="true">${esc(initials(u.name))}</span>${presenceDot({lastSeen:u.lastSeen})}</span>
       <span class="person-info"><strong>${esc(u.name)}</strong>
         <span class="meta">${u.wilaya?esc(u.wilaya)+" • ":""}${friendCount(u.id)} ${esc(t("friends"))}${mutual?` • ${mutual} ${L("صديق مشترك","ami(s) en commun")}`:""}</span>
         ${u.bio?`<span class="meta person-bio">${esc(u.bio.slice(0,90))}</span>`:""}
       </span>${roleBadge({kind:"user",role:u.role,status:u.status})}
     </button>
-    <div class="row person-actions">${friendButtons(u.id)}</div>
+    ${mode==="requests"
+      ? `<div class="request-actions">
+          <button class="btn btn-gold request-big" data-action="friend-accept" data-id="${u.id}">${icon("check","ic-sm")} ${L("قبول","Accepter")}</button>
+          <button class="btn btn-danger request-big" data-action="friend-decline" data-id="${u.id}">${icon("userX","ic-sm")} ${L("حذف الطلب","Supprimer la demande")}</button>
+          <button class="btn btn-ghost request-big" data-nav="chat" data-arg="u:${u.id}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>
+        </div>`
+      : `<div class="row person-actions">${friendButtons(u.id)}</div>`}
   </article>`;
 }
 function viewPeople(){
@@ -1308,7 +1465,7 @@ function viewPeople(){
   if(peopleTab==="requests"){
     body=!u?`<div class="empty">${icon("userPlus","ic-lg")}<br>${L("سجّل دخولك لعرض طلبات الصداقة الواردة.","Connectez-vous pour voir vos demandes d'ami.")}<br><br>
         <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`
-      : incoming.length?`<div class="grid">${incoming.map(personCard).join("")}</div>`
+      : incoming.length?`<div class="grid">${incoming.map(x=>personCard(x,"requests")).join("")}</div>`
       : `<div class="empty">${icon("userPlus","ic-lg")}<br>${L("لا طلبات صداقة واردة حاليًا.","Aucune demande d'ami reçue.")}</div>`;
   } else if(peopleTab==="friends"){
     body=!u?`<div class="empty">${icon("users","ic-lg")}<br>${L("سجّل دخولك لعرض أصدقائك.","Connectez-vous pour voir vos amis.")}<br><br>
@@ -1316,14 +1473,24 @@ function viewPeople(){
       : myFriends.length?`<div class="grid">${myFriends.map(personCard).join("")}</div>`
       : `<div class="empty">${icon("users","ic-lg")}<br>${L("لا أصدقاء بعد — اكتشف الأعضاء وأرسل أول طلب صداقة.","Aucun ami pour le moment.")}</div>`;
   } else {
+    const mutualCount=x=>u?friendsOf(u.id).filter(id=>friendsOf(x.id).includes(id)).length:0;
+    const suggestions=q?[]:discover
+      .filter(x=>!u||relationOf(x.id)==="none")
+      .sort((a,b)=>mutualCount(b)-mutualCount(a)||friendCount(b.id)-friendCount(a.id)||a.name.localeCompare(b.name,"ar"))
+      .slice(0,6);
+    const suggestionIds=new Set(suggestions.map(x=>x.id));
+    const rest=q?discover:discover.filter(x=>!suggestionIds.has(x.id));
     body=`${!u?`<p class="tag gold" style="margin-bottom:12px">${icon("userPlus","ic-sm")} ${L("طلبات الصداقة بين الأعضاء المسجلين — سجّل حسابك لتضيف أصدقاء، ويمكنك مراسلة أي شخص دون حساب.","Les demandes d'ami sont entre membres inscrits.")}</p>`:""}
       <div class="search-box">${icon("search")}
         <input id="peopleSearch" type="search" autocomplete="off" value="${esc(peopleQuery)}"
           placeholder="${L("ابحث عن عضو بالاسم أو الولاية…","Rechercher un membre…")}" aria-label="${esc(t("search"))}"></div>
-      ${discover.length?`<div class="grid">${discover.map(personCard).join("")}</div>`
-        :`<div class="empty">${icon("users","ic-lg")}<br>${db.users.length<=1
+      ${suggestions.length?`<h3 class="search-group">${icon("sparkles","ic-sm")} ${esc(t("suggestions"))}</h3>
+        <div class="grid">${suggestions.map(x=>personCard(x)).join("")}</div>`:""}
+      ${rest.length?`${suggestions.length?`<h3 class="search-group">${icon("users","ic-sm")} ${L("كل الأعضاء","Tous les membres")}</h3>`:""}
+        <div class="grid">${rest.map(x=>personCard(x)).join("")}</div>`
+        :(!suggestions.length?`<div class="empty">${icon("users","ic-lg")}<br>${db.users.length<=1
           ?L("لا أعضاء آخرون مسجلون بعد في هذه النسخة.","Aucun autre membre inscrit pour le moment.")
-          :L("لا عضو مطابق لبحثك.","Aucun membre correspondant.")}</div>`}`;
+          :L("لا عضو مطابق لبحثك.","Aucun membre correspondant.")}</div>`:"")}`;
   }
   return `<h2 class="section">${icon("users")} ${esc(t("people"))}</h2>
     <div class="tabs" role="tablist">${tabs.map(([k,label,ic])=>
@@ -1397,6 +1564,8 @@ function viewWall(){
   const list=wallPosts();
   const filters=[["all",L("الكل","Tout")],["friends",L("الأصدقاء فقط","Amis seulement")],["mine",L("منشوراتي","Mes publications")]];
   return `<h2 class="section">${icon("news")} ${esc(t("wall"))}</h2>
+    ${socialShortcuts()}
+    ${storiesHtml()}
     ${wallComposer()}
     <div class="chips" role="tablist">${filters.map(([k,label])=>
       `<button class="chip ${wallFilter===k?"active":""}" data-wall-filter="${k}">${esc(label)}</button>`).join("")}</div>
@@ -1614,10 +1783,14 @@ document.addEventListener("click", e=>{
     case "initiative-publish-open": openInitiativePublish(); break;
     case "initiative-edit": { const i=db.initiatives.find(x=>x.id===id);
       if(i&&me()&&i.createdBy===me().id) openInitiativePublish(i); break; }
-    case "initiative-like": { const i=db.initiatives.find(x=>x.id===id), aid=actorId();
-      if(i&&initiativeVisible(i)){ i.likes=i.likes||[];
-        i.likes=i.likes.includes(aid)?i.likes.filter(x=>x!==aid):[...i.likes,aid];
-        save(); render(); } break; }
+    case "initiative-like": toggleReaction("initiative",id); break;
+    case "reaction-main": toggleReaction(btn.dataset.kind,id); break;
+    case "reaction-set": toggleReaction(btn.dataset.kind,id,btn.dataset.v); break;
+    case "reaction-picker": { const key=btn.dataset.kind+":"+id;
+      if(expandedReactions.has(key)) expandedReactions.delete(key); else expandedReactions.add(key);
+      render(); break; }
+    case "open-friend-requests": peopleTab="requests"; go("people"); break;
+    case "open-friends": peopleTab=me()?"friends":"discover"; go("people"); break;
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
       if(i&&me()&&confirmDel("حذف هذا التعليق؟")){
         const c=(i.comments||[]).find(x=>x.id===+btn.dataset.comment);
@@ -1672,10 +1845,7 @@ document.addEventListener("click", e=>{
       if(p&&me()&&(p.authorId===me().id||isAdmin())&&confirmDel("حذف هذا المنشور نهائيًا؟")){
         db.memberPosts=db.memberPosts.filter(x=>x.id!==id); save();
         if(route==="memberpost") go("wall"); else render(); toast("حُذف المنشور."); } break; }
-    case "member-post-like": { const p=db.memberPosts.find(x=>x.id===id), aid=actorId();
-      if(p){ p.likes=p.likes||[];
-        p.likes=p.likes.includes(aid)?p.likes.filter(x=>x!==aid):[...p.likes,aid];
-        save(); render(); } break; }
+    case "member-post-like": toggleReaction("post",id); break;
     case "comment-delete": { const p=db.memberPosts.find(x=>x.id===id);
       const c=p&&(p.comments||[]).find(x=>x.id===+btn.dataset.comment);
       if(p&&c&&me()&&((c.userId&&c.userId===me().id)||isAdmin())&&confirmDel("حذف هذا التعليق؟")){
@@ -1777,7 +1947,7 @@ document.addEventListener("submit", async e=>{
       } else {
         const u=me();
         const post={id:++db.seq.memberPost,authorId:u?u.id:null,authorKey:u?("u:"+u.id):("g:"+guestId()),guestName:u?"":guestName,title,body,image,
-          createdAt:new Date().toISOString(),updatedAt:null,likes:[],comments:[]};
+          createdAt:new Date().toISOString(),updatedAt:null,likes:[],reactions:{},comments:[]};
         db.memberPosts.push(post);
         db.users.filter(x=>x.role==="admin"&&x.status==="active"&&(!u||x.id!==u.id))
           .forEach(a=>notify(a.id,"منشور جديد",`نشر ${postAuthor(post)} منشورًا جديدًا: «${title}».`));
@@ -1811,7 +1981,7 @@ document.addEventListener("submit", async e=>{
         const init={id:++db.seq.initiative,title,category:str("category"),description,
           goals:str("goals"),location:str("location"),status:"approved",
           progress:0,beneficiaries:0,team:u?[u.id]:[],updates:[],results:"",
-          createdBy:u?u.id:null,guestName:u?"":guestName,likes:[],comments:[],
+          createdBy:u?u.id:null,authorKey:u?("u:"+u.id):("g:"+guestId()),guestName:u?"":guestName,likes:[],reactions:{},comments:[],
           createdAt:new Date().toISOString(),updatedAt:null};
         db.initiatives.push(init);
         db.users.filter(x=>x.role==="admin"&&x.status==="active"&&(!u||x.id!==u.id))
@@ -1846,7 +2016,7 @@ document.addEventListener("submit", async e=>{
         progress:Math.min(100,Math.max(0,num("progress"))),beneficiaries:num("beneficiaries"),
         location:str("location"),description:str("description"),goals:str("goals"),results:str("results")};
       if(id) Object.assign(db.initiatives.find(i=>i.id===id),data);
-      else db.initiatives.push({id:++db.seq.initiative,team:[],updates:[],createdBy:null,likes:[],comments:[],createdAt:new Date().toISOString(),...data});
+      else db.initiatives.push({id:++db.seq.initiative,team:[],updates:[],createdBy:null,likes:[],reactions:{},comments:[],createdAt:new Date().toISOString(),...data});
       save(); closeModal(); render(); toast("حُفظت المبادرة."); }
     else if(kind==="post"&&isAdmin()){
       const data={title:str("title"),type:str("type"),body:str("body"),
