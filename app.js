@@ -17,14 +17,18 @@ const I18N = {
     stats:"إحصائيات الأثر",latestNews:"آخر الأخبار والإعلانات",upcoming:"الأنشطة القادمة",
     members:"الأعضاء",initiativesDone:"مبادرات منجزة",beneficiaries:"المستفيدون",volHours:"ساعات التطوع",
     courses:"الدورات والورشات",certificates:"الشهادات",register:"التسجيل في النشاط",seatsLeft:"مقاعد متاحة",
-    joinTeam:"الانضمام لفريق العمل",propose:"اقتراح مبادرة",all:"الكل",readMore:"اقرأ المزيد",install:"تثبيت التطبيق"},
+    joinTeam:"الانضمام لفريق العمل",propose:"اقتراح مبادرة",all:"الكل",readMore:"اقرأ المزيد",install:"تثبيت التطبيق",
+    search:"بحث",searchPlaceholder:"ابحث عن خبر، نشاط، مبادرة، منشور عضو…",officialNews:"أخبار النادي",memberPosts:"منشورات الأعضاء",
+    publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك."},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
     initiatives:"Initiatives",gallery:"Galerie",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
     upcoming:"Activités à venir",members:"Membres",initiativesDone:"Initiatives réalisées",
     beneficiaries:"Bénéficiaires",volHours:"Heures de bénévolat",courses:"Formations et ateliers",
     certificates:"Certificats",register:"S'inscrire",seatsLeft:"places restantes",
-    joinTeam:"Rejoindre l'équipe",propose:"Proposer une initiative",all:"Tout",readMore:"Lire la suite",install:"Installer l'app"}
+    joinTeam:"Rejoindre l'équipe",propose:"Proposer une initiative",all:"Tout",readMore:"Lire la suite",install:"Installer l'app",
+    search:"Recherche",searchPlaceholder:"Rechercher une actualité, activité, initiative, publication…",officialNews:"Actualités du club",
+    memberPosts:"Publications des membres",publishPost:"Publier",like:"J'aime",comments:"Commentaires",noResults:"Aucun résultat."}
 };
 let lang = localStorage.getItem(LANG_KEY) || "ar";
 const t = k => (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k;
@@ -34,11 +38,52 @@ const fmtDate = iso => iso ? new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ"
   {weekday:"long",day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(iso)) : "";
 const catName = c => { const f=CATEGORIES.find(x=>x[0]===c); return f ? (lang==="fr"?f[2]:f[1]) : c; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+/* ---------- Professional inline SVG icon set (no external dependency) ---------- */
+const ICON_PATHS = {
+  home:'<path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22v-8h6v8"/>',
+  news:'<path d="M4 22h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-4 0V9"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8z"/>',
+  calendar:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+  sprout:'<path d="M7 20h10"/><path d="M12 20v-9"/><path d="M12 11a5 5 0 0 0-5-5H3v1a5 5 0 0 0 5 5h4z"/><path d="M12 8a5 5 0 0 1 5-5h4v1a5 5 0 0 1-5 5h-4z"/>',
+  image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/>',
+  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5 6.5-5s5.9 1.6 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 6.1"/><path d="M17.8 15.3c2 .7 3.3 2.2 3.7 4.7"/>',
+  shield:'<path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4.5"/>',
+  bell:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 20a2 2 0 0 1-3.4 0"/>',
+  search:'<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  pin:'<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/>',
+  ticket:'<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/><path d="M13 5v2"/><path d="M13 11v2"/><path d="M13 17v2"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  heart:'<path d="M19.5 12.6 12 20l-7.5-7.4A5 5 0 1 1 12 6.2a5 5 0 1 1 7.5 6.4z"/>',
+  comment:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  edit:'<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
+  trash:'<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>',
+  plus:'<path d="M12 5v14"/><path d="M5 12h14"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  award:'<circle cx="12" cy="9" r="6"/><path d="m8.5 14-2 7 5.5-3 5.5 3-2-7"/>',
+  trophy:'<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 6H4a2 2 0 0 0 0 4h3"/><path d="M17 6h3a2 2 0 0 1 0 4h-3"/>',
+  graduation:'<path d="m12 4 10 5-10 5L2 9z"/><path d="M6 11.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-4.5"/><path d="M22 9v5"/>',
+  palette:'<circle cx="12" cy="12" r="9"/><circle cx="8" cy="10" r=".6" fill="currentColor"/><circle cx="12" cy="7.5" r=".6" fill="currentColor"/><circle cx="16" cy="10" r=".6" fill="currentColor"/><path d="M12 21c4 0 2-4 5-4h1a3 3 0 0 0 3-3"/>',
+  flag:'<path d="M4 22V4c4-2 8 2 12 0v10c-4 2-8-2-12 0"/>',
+  lightbulb:'<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2z"/>',
+  handshake:'<path d="m11 17 2 2a2.1 2.1 0 0 0 3-3"/><path d="m14 14 2.5-2.5a2.1 2.1 0 0 1 3 0l1.5 1.5a2.1 2.1 0 0 1 0 3L18 19"/><path d="M3 12l4.5-4.5a2.1 2.1 0 0 1 3 0L14 11"/><path d="m7 15-2.5 2.5a2.1 2.1 0 0 1-3 0L0 16" transform="translate(2 0)"/>',
+  book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+  printer:'<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+  download:'<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 21h16"/>',
+  share:'<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
+  sparkles:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
+  send:'<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>'
+};
+const icon = (name, cls="") =>
+  `<svg class="ic-svg ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name]||""}</svg>`;
+const CAT_ICON = {course:"graduation",workshop:"lightbulb",campaign:"flag",social:"heart",
+  cultural:"palette",competition:"trophy",meeting:"users"};
+
 
 function seed(){
   return {
     users:[], sessionUserId:null,
-    seq:{user:0,post:2,activity:3,initiative:2,certificate:0,notification:1,media:1,log:0},
+    seq:{user:0,post:2,activity:3,initiative:2,certificate:0,notification:1,media:1,log:0,memberPost:0,comment:0},
     settings:{about:"نادي صُنّاع الأثر – Impact Makers Club نادٍ شبابي جزائري يجمع الشباب حول المبادرات التطوعية والأنشطة الثقافية والتوعوية والتكوينية، لصناعة أثر إيجابي حقيقي في المجتمع. نؤمن أن كل شاب قادر على أن يكون صانع أثر في حيّه وولايته ووطنه.",
       facebook:"",instagram:"",youtube:"",tiktok:"",whatsapp:"",email:"",phone:"",address:"",joinOpen:true},
     posts:[
@@ -49,6 +94,7 @@ function seed(){
        title:"فتح باب الانضمام واستقبال أفكار المبادرات",
        body:"يفتح نادي صُنّاع الأثر باب الانضمام أمام الشباب الراغبين في التطوع وصناعة أثر إيجابي في مجتمعهم.\n\nأنشئ حسابك من التطبيق وأرسل طلب الانضمام، وستراجع الإدارة الطلبات وتتواصل مع المقبولين.\n\nكما نستقبل أفكاركم للمبادرات التطوعية والثقافية والتوعوية: فكرة صغيرة في حيّك قد تتحول إلى أثر يدوم. شاركنا فكرتك من قسم المبادرات بعد قبول عضويتك."}
     ],
+    memberPosts:[],
     activities:[
       {id:1,title:"اللقاء التعريفي الافتتاحي لنادي صُنّاع الأثر",category:"meeting",
        startsAt:"2027-01-09T10:00",endsAt:"2027-01-09T12:00",deadline:"2027-01-08T20:00",
@@ -88,7 +134,12 @@ function seed(){
 }
 let db;
 try{ db = JSON.parse(localStorage.getItem(DB_KEY)) || seed(); }catch(e){ db = seed(); }
-const save = () => localStorage.setItem(DB_KEY, JSON.stringify(db));
+const save = () => { try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); return true; }
+  catch(e){ console.error(e); return false; } };
+/* migrate older saved databases */
+if(!Array.isArray(db.memberPosts)) db.memberPosts=[];
+db.seq.memberPost = db.seq.memberPost || db.memberPosts.length;
+db.seq.comment = db.seq.comment || 0;
 save();
 
 const me = () => db.users.find(u=>u.id===db.sessionUserId) || null;
@@ -122,15 +173,16 @@ function openModal(html){
 function closeModal(){ document.getElementById("modal").classList.add("hidden"); }
 
 /* ---------- Navigation ---------- */
-let route = "home", routeArg = null, activityFilter = "all", adminTab = "users";
-const NAV = [["home","🏠"],["news","📰"],["activities","📅"],["initiatives","🌱"],["gallery","🖼️"],["account","👤"]];
+let route = "home", routeArg = null, activityFilter = "all", adminTab = "users", newsTab = "official", searchQuery = "";
+const NAV = [["home","home"],["news","news"],["activities","calendar"],["initiatives","sprout"],["gallery","image"],["account","user"]];
 function renderNav(){
   const items = NAV.slice();
-  if(isAdmin()) items.push(["admin","🛠️"]);
+  if(isAdmin()) items.push(["admin","shield"]);
   document.getElementById("bottomnav").innerHTML = items.map(([r,ic])=>
-    `<button data-nav="${r}" class="${route===r?"active":""}"><span class="ic">${ic}</span>${esc(t(r))}</button>`).join("");
+    `<button data-nav="${r}" class="${route===r?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}</span>${esc(t(r))}</button>`).join("");
   document.querySelector("[data-i18n=club]").textContent = t("club");
   document.querySelector("[data-i18n=install]").textContent = t("install");
+  const sb=document.getElementById("searchBtn"); if(sb){ sb.setAttribute("aria-label",t("search")); sb.title=t("search"); }
   document.getElementById("langBtn").textContent = lang==="ar" ? "FR" : "عربي";
   const u=me();
   document.getElementById("authBtn").textContent = u ? u.name.split(" ")[0] : t("login");
@@ -143,8 +195,8 @@ function render(){
   renderNav();
   const v=document.getElementById("view");
   const views={home:viewHome,news:viewNews,activities:viewActivities,initiatives:viewInitiatives,
-    gallery:viewGallery,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,
-    activity:viewActivityDetail,initiative:viewInitiativeDetail,post:viewPostDetail};
+    gallery:viewGallery,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
+    activity:viewActivityDetail,initiative:viewInitiativeDetail,post:viewPostDetail,memberpost:viewMemberPostDetail};
   v.innerHTML=(views[route]||viewHome)() + footerHtml();
   document.querySelectorAll(".logo-img").forEach(img=>{ if(!img.src) img.src=window.IMC_LOGO; });
 }
@@ -160,7 +212,7 @@ function footerHtml(){
     ${s.address?`<div>${esc(s.address)}</div>`:""}</footer>`;
 }
 function postCard(p){
-  return `<article class="card">${p.pinned?`<span class="tag gold">📌 مثبّت</span>`:""}
+  return `<article class="card">${p.pinned?`<span class="tag gold">${icon("pin","ic-sm")} مثبّت</span>`:""}
     <span class="tag">${p.type==="announcement"?"إعلان رسمي":p.type==="coverage"?"تغطية إعلامية":"خبر"}</span>
     <h3>${esc(p.title)}</h3><p class="meta">${fmtDate(p.createdAt)}</p>
     <p>${esc(p.body.slice(0,180))}${p.body.length>180?"…":""}</p>
@@ -169,10 +221,9 @@ function postCard(p){
 function activityCard(a){
   const reg=a.registrations.filter(r=>r.status==="registered").length;
   const left=Math.max(0,(a.capacity||0)-reg);
-  return `<article class="card"><span class="tag">${esc(catName(a.category))}</span>
+  return `<article class="card"><span class="tag">${icon(CAT_ICON[a.category]||"calendar","ic-sm")} ${esc(catName(a.category))}</span>
     <h3>${esc(a.title)}</h3>
-    <p class="meta">📅 ${fmtDate(a.startsAt)}<br>📍 ${esc(a.location||"—")}<br>
-    🎟️ ${a.capacity?`${left} ${esc(t("seatsLeft"))} من ${a.capacity}`:"مفتوح"}</p>
+    <p class="meta">${icon("calendar","ic-sm")} ${fmtDate(a.startsAt)}<br>${icon("pin","ic-sm")} ${esc(a.location||"—")}<br>${icon("ticket","ic-sm")} ${a.capacity?`${left} ${esc(t("seatsLeft"))} من ${a.capacity}`:"مفتوح"}</p>
     <p>${esc(a.description.slice(0,150))}${a.description.length>150?"…":""}</p>
     <button class="btn btn-sm" data-nav="activity" data-arg="${a.id}">التفاصيل والتسجيل</button></article>`;
 }
@@ -190,39 +241,172 @@ function viewHome(){
     .sort((a,b)=>new Date(a.startsAt)-new Date(b.startsAt)).slice(0,3);
   const posts=db.posts.filter(p=>p.published)
     .sort((a,b)=>(b.pinned-a.pinned)||new Date(b.createdAt)-new Date(a.createdAt)).slice(0,3);
-  const stat=(v,k)=>`<div class="stat"><b>${v}</b><span>${esc(t(k))}</span></div>`;
+  const stat=(v,k,ic)=>`<div class="stat"><span class="stat-ic">${icon(ic)}</span><b>${v}</b><span>${esc(t(k))}</span></div>`;
   return `<section class="hero pattern">
       <img class="logo-img" alt="شعار نادي صُنّاع الأثر">
       <h1>${esc(t("club"))}</h1><div class="en">Impact Makers Club</div>
       <div class="slogan">نصنع اليوم... لنترك أثرًا يدوم</div>
       <p class="about">${esc(db.settings.about)}</p>
       <div class="row" style="justify-content:center">
-        <button class="btn btn-gold" data-nav="account">انضم إلى النادي</button>
+        <button class="btn btn-gold" data-nav="account">${icon("users","ic-sm")} انضم إلى النادي</button>
         <button class="btn btn-ghost" data-nav="activities">${esc(t("activities"))}</button>
         <button class="btn btn-ghost" data-nav="initiatives">${esc(t("initiatives"))}</button>
       </div></section>
     <h2 class="section">${esc(t("stats"))}</h2>
-    <div class="stats">${stat(s.members,"members")}${stat(s.initiativesDone,"initiativesDone")}
-      ${stat(s.beneficiaries,"beneficiaries")}${stat(s.volHours,"volHours")}
-      ${stat(s.courses,"courses")}${stat(s.certificates,"certificates")}</div>
+    <div class="stats">${stat(s.members,"members","users")}${stat(s.initiativesDone,"initiativesDone","target")}
+      ${stat(s.beneficiaries,"beneficiaries","heart")}${stat(s.volHours,"volHours","clock")}
+      ${stat(s.courses,"courses","graduation")}${stat(s.certificates,"certificates","award")}</div>
     <h2 class="section">${esc(t("upcoming"))}</h2>
-    ${upcoming.length?`<div class="grid">${upcoming.map(activityCard).join("")}</div>`:`<div class="empty">لا أنشطة قادمة حاليًا.</div>`}
+    ${upcoming.length?`<div class="grid">${upcoming.map(activityCard).join("")}</div>`:`<div class="empty">${icon("calendar","ic-lg")}<br>لا أنشطة قادمة حاليًا.</div>`}
     <h2 class="section">${esc(t("latestNews"))}</h2>
-    ${posts.length?`<div class="grid">${posts.map(postCard).join("")}</div>`:`<div class="empty">لا أخبار بعد.</div>`}
+    ${posts.length?`<div class="grid">${posts.map(postCard).join("")}</div>`:`<div class="empty">${icon("news","ic-lg")}<br>لا أخبار بعد.</div>`}
     <h2 class="section">${esc(t("initiatives"))}</h2>
     <div class="grid">${db.initiatives.filter(i=>i.status!=="rejected").slice(0,3).map(initiativeCard).join("")}</div>`;
 }
+/* ---------- News & member posts ---------- */
+const canPublish = () => { const u=me(); return !!u && u.status==="active"; };
+const initials = name => String(name||"ع").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
+const safeImg = url => /^(https?:\/\/|data:image\/)/i.test(String(url||"").trim()) ? String(url).trim() : "";
+function likeBtn(p){
+  const u=me(), liked=u && (p.likes||[]).includes(u.id);
+  return `<button class="like-btn ${liked?"liked":""}" data-action="member-post-like" data-id="${p.id}"
+    aria-label="${esc(t("like"))}" aria-pressed="${!!liked}">${icon("heart","ic-sm")} ${(p.likes||[]).length}</button>`;
+}
+function memberPostCard(p, full=false){
+  const u=me(), mine=u && p.authorId===u.id;
+  const img=safeImg(p.image);
+  return `<article class="card member-post">
+    <div class="post-head"><span class="avatar" aria-hidden="true">${esc(initials(userName(p.authorId)))}</span>
+      <div><strong>${esc(userName(p.authorId))}</strong>
+      <div class="meta">${fmtDate(p.createdAt)}${p.updatedAt?" • عُدّل":""}</div></div>
+      <span class="tag gold">${icon("users","ic-sm")} ${esc(t("memberPosts"))}</span></div>
+    <h3>${esc(p.title)}</h3>
+    ${img?`<img class="post-img" src="${esc(img)}" alt="" loading="lazy">`:""}
+    <div>${full?nl2br(p.body):esc(p.body.slice(0,220))+(p.body.length>220?"…":"")}</div>
+    <div class="row post-actions">${likeBtn(p)}
+      <button class="btn btn-ghost btn-sm" data-nav="memberpost" data-arg="${p.id}">${icon("comment","ic-sm")} ${esc(t("comments"))} (${(p.comments||[]).length})</button>
+      ${full?"":`<button class="btn btn-ghost btn-sm" data-nav="memberpost" data-arg="${p.id}">${esc(t("readMore"))}</button>`}
+      ${mine?`<button class="btn btn-ghost btn-sm" data-action="member-post-edit" data-id="${p.id}">${icon("edit","ic-sm")} تعديل</button>`:""}
+      ${(mine||isAdmin())?`<button class="btn btn-danger btn-sm" data-action="member-post-delete" data-id="${p.id}">${icon("trash","ic-sm")} حذف</button>`:""}
+    </div></article>`;
+}
+function memberPostForm(p={}){
+  return `<h3>${icon("edit","ic-sm")} ${p.id?"تعديل منشورك":esc(t("publishPost"))}</h3>
+  <form data-form="member-post" data-id="${p.id||""}">
+    <div class="field"><label>عنوان المنشور</label><input name="title" required minlength="3" maxlength="140" value="${esc(p.title||"")}"></div>
+    <div class="field"><label>نص المنشور</label><textarea name="body" rows="6" required maxlength="4000">${esc(p.body||"")}</textarea></div>
+    <div class="field"><label>صورة من جهازك (اختياري)</label><input name="imageFile" type="file" accept="image/*"></div>
+    <div class="field"><label>أو رابط صورة (اختياري)</label><input name="imageUrl" dir="ltr" placeholder="https://…" value="${esc(p.image&&!p.image.startsWith("data:")?p.image:"")}"></div>
+    ${p.image?`<label class="row"><input type="checkbox" name="removeImage" style="width:auto"> إزالة الصورة الحالية</label><div style="height:8px"></div>`:""}
+    <button class="btn btn-gold">${icon("send","ic-sm")} ${p.id?"حفظ التعديلات":"نشر المنشور"}</button>
+    <p class="meta">يُنشر باسمك ويظهر لكل زوار التطبيق في هذا المتصفح. تُضغط الصورة المرفوعة تلقائيًا.</p></form>`;
+}
+function openMemberPostForm(p){
+  if(!canPublish()) return toast(me()?"النشر متاح للأعضاء المقبولين فقط.":"سجّل دخولك كعضو مقبول للنشر.");
+  openModal(memberPostForm(p||{}));
+}
+async function compressImageFile(file){
+  if(!file || !file.size) return "";
+  if(!/^image\//.test(file.type)) throw new Error("not-image");
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=rej; i.src=url; });
+    const scale=Math.min(1,900/Math.max(img.width,img.height));
+    const c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(img.width*scale)); c.height=Math.max(1,Math.round(img.height*scale));
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    let out=c.toDataURL("image/jpeg",0.78);
+    if(out.length>650000) out=c.toDataURL("image/jpeg",0.55);
+    if(out.length>800000) throw new Error("too-large");
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
 function viewNews(){
-  const posts=db.posts.filter(p=>p.published||isAdmin())
+  const official=db.posts.filter(p=>p.published||isAdmin())
     .sort((a,b)=>(b.pinned-a.pinned)||new Date(b.createdAt)-new Date(a.createdAt));
+  const member=[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+  const u=me();
+  const publishBox = canPublish()
+    ? `<button class="btn btn-gold" data-action="member-post-open">${icon("plus","ic-sm")} ${esc(t("publishPost"))}</button>`
+    : `<p class="tag gold">${u?"النشر متاح للأعضاء المقبولين — حسابك بانتظار قبول الإدارة.":"سجّل دخولك كعضو مقبول لتتمكن من نشر منشوراتك."}</p>
+       ${u?"":`<button class="btn btn-gold btn-sm" data-nav="account">${icon("user","ic-sm")} ${esc(t("login"))}</button>`}`;
   return `<h2 class="section">${esc(t("news"))}</h2>
-    ${posts.length?`<div class="grid">${posts.map(postCard).join("")}</div>`:`<div class="empty">لا أخبار بعد.</div>`}`;
+    <div class="tabs" role="tablist">
+      <button class="chip ${newsTab==="official"?"active":""}" data-news-tab="official">${icon("news","ic-sm")} ${esc(t("officialNews"))}</button>
+      <button class="chip ${newsTab==="members"?"active":""}" data-news-tab="members">${icon("users","ic-sm")} ${esc(t("memberPosts"))} (${member.length})</button>
+    </div>
+    ${newsTab==="official"
+      ? (official.length?`<div class="grid">${official.map(postCard).join("")}</div>`
+          :`<div class="empty">${icon("news","ic-lg")}<br>لا أخبار بعد.</div>`)
+      : `<div class="row" style="margin-bottom:14px">${publishBox}</div>
+         ${member.length?`<div class="feed">${member.map(p=>memberPostCard(p)).join("")}</div>`
+          :`<div class="empty">${icon("users","ic-lg")}<br>لا منشورات أعضاء بعد — كن أول من ينشر.</div>`}`}`;
 }
 function viewPostDetail(){
   const p=db.posts.find(x=>x.id==routeArg);
-  if(!p) return `<div class="empty">المنشور غير موجود.</div>`;
-  return `<article class="card"><span class="tag">${p.type==="announcement"?"إعلان رسمي":p.type==="coverage"?"تغطية إعلامية":"خبر"}</span>
-    <h2>${esc(p.title)}</h2><p class="meta">${fmtDate(p.createdAt)}</p><div>${nl2br(p.body)}</div></article>`;
+  if(!p) return `<div class="empty">${icon("news","ic-lg")}<br>المنشور غير موجود.</div>`;
+  return `<article class="card"><span class="tag">${icon("news","ic-sm")} ${p.type==="announcement"?"إعلان رسمي":p.type==="coverage"?"تغطية إعلامية":"خبر"}</span>
+    <h2>${esc(p.title)}</h2><p class="meta">${icon("calendar","ic-sm")} ${fmtDate(p.createdAt)}</p><div>${nl2br(p.body)}</div></article>`;
+}
+function viewMemberPostDetail(){
+  const p=db.memberPosts.find(x=>x.id==routeArg);
+  if(!p) return `<div class="empty">${icon("users","ic-lg")}<br>المنشور غير موجود.</div>`;
+  const comments=[...(p.comments||[])].sort((a,b)=>new Date(a.at)-new Date(b.at));
+  return `${memberPostCard(p,true)}
+    <h2 class="section">${icon("comment","ic-sm")} ${esc(t("comments"))} (${comments.length})</h2>
+    ${comments.length?comments.map(c=>`<div class="card comment">
+      <div class="post-head"><span class="avatar sm" aria-hidden="true">${esc(initials(userName(c.userId)))}</span>
+      <div><strong>${esc(userName(c.userId))}</strong><div class="meta">${fmtDate(c.at)}</div></div>
+      ${(me()&&(c.userId===me().id||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="comment-delete" data-id="${p.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
+      </div><div>${nl2br(c.text)}</div></div>`).join("")
+      :`<div class="empty">${icon("comment","ic-lg")}<br>لا تعليقات بعد.</div>`}
+    ${canPublish()?`<section class="card" style="margin-top:14px"><form data-form="member-comment" data-id="${p.id}">
+      <div class="field"><label>أضف تعليقًا</label><textarea name="text" rows="3" required maxlength="1000"></textarea></div>
+      <button class="btn btn-gold">${icon("send","ic-sm")} نشر التعليق</button></form></section>`
+      :`<p class="tag gold" style="margin-top:14px">التعليق متاح للأعضاء المقبولين.</p>`}`;
+}
+
+/* ---------- Search ---------- */
+const normalizeAr = s => String(s??"").toLowerCase()
+  .replace(/[\u064B-\u065F\u0670\u0640]/g,"")
+  .replace(/[إأآٱ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي")
+  .replace(/ؤ/g,"و").replace(/ئ/g,"ي")
+  .replace(/[٠-٩]/g,d=>"٠١٢٣٤٥٦٧٨٩".indexOf(d))
+  .replace(/\s+/g," ").trim();
+function searchAll(q){
+  const nq=normalizeAr(q); if(!nq) return [];
+  const hit=(...parts)=>normalizeAr(parts.filter(Boolean).join(" ")).includes(nq);
+  const groups=[];
+  const add=(key,label,ic,items)=>{ if(items.length) groups.push({key,label,ic,items}); };
+  add("posts",t("officialNews"),"news",db.posts.filter(p=>(p.published||isAdmin())&&hit(p.title,p.body))
+    .map(p=>({title:p.title,snippet:p.body,route:"post",arg:p.id})));
+  add("memberPosts",t("memberPosts"),"users",db.memberPosts.filter(p=>hit(p.title,p.body,userName(p.authorId)))
+    .map(p=>({title:p.title,snippet:`${userName(p.authorId)} — ${p.body}`,route:"memberpost",arg:p.id})));
+  add("activities",t("activities"),"calendar",db.activities.filter(a=>(a.status==="published"||isAdmin())&&hit(a.title,a.description,a.location,catName(a.category)))
+    .map(a=>({title:a.title,snippet:`${catName(a.category)} • ${a.location||""} — ${a.description}`,route:"activity",arg:a.id})));
+  add("initiatives",t("initiatives"),"sprout",db.initiatives.filter(i=>i.status!=="rejected"&&hit(i.title,i.description,i.category,i.location))
+    .map(i=>({title:i.title,snippet:`${i.category} • ${i.location||""} — ${i.description}`,route:"initiative",arg:i.id})));
+  add("gallery",t("gallery"),"image",db.media.filter(m=>hit(m.title,m.caption))
+    .map(m=>({title:m.title,snippet:m.caption||"",route:"gallery",arg:null})));
+  return groups;
+}
+function searchResultsHtml(){
+  if(!searchQuery.trim())
+    return `<div class="empty">${icon("search","ic-lg")}<br>${lang==="fr"?"Tapez un mot pour chercher dans les actualités, activités, initiatives, publications des membres et la galerie.":"اكتب كلمة للبحث في الأخبار والأنشطة والمبادرات ومنشورات الأعضاء والمعرض."}</div>`;
+  const groups=searchAll(searchQuery);
+  if(!groups.length) return `<div class="empty">${icon("search","ic-lg")}<br>${esc(t("noResults"))}</div>`;
+  return groups.map(g=>`<h3 class="search-group">${icon(g.ic,"ic-sm")} ${esc(g.label)} (${g.items.length})</h3>
+    <div class="feed">${g.items.map(it=>`<button class="card search-result" data-nav="${it.route}" ${it.arg!=null?`data-arg="${it.arg}"`:""}>
+      <span class="tag">${icon(g.ic,"ic-sm")} ${esc(g.label)}</span>
+      <strong>${esc(it.title)}</strong>
+      <span class="meta">${esc(String(it.snippet||"").slice(0,160))}</span></button>`).join("")}</div>`).join("");
+}
+function viewSearch(){
+  return `<h2 class="section">${icon("search","ic-sm")} ${esc(t("search"))}</h2>
+    <div class="search-box">${icon("search")}
+      <input id="searchInput" type="search" value="${esc(searchQuery)}" placeholder="${esc(t("searchPlaceholder"))}"
+        aria-label="${esc(t("search"))}" autocomplete="off"></div>
+    <div id="searchResults">${searchResultsHtml()}</div>`;
 }
 
 /* ---------- Activities ---------- */
@@ -233,29 +417,28 @@ function viewActivities(){
     .sort((a,b)=>new Date(a.startsAt)-new Date(b.startsAt));
   return `<h2 class="section">${esc(t("activities"))}</h2>
     <div class="chips">${chips.map(([k,label])=>
-      `<button class="chip ${activityFilter===k?"active":""}" data-filter="${k}">${esc(label)}</button>`).join("")}</div>
-    ${list.length?`<div class="grid">${list.map(activityCard).join("")}</div>`:`<div class="empty">لا أنشطة في هذه الفئة بعد.</div>`}`;
+      `<button class="chip ${activityFilter===k?"active":""}" data-filter="${k}">${icon(k==="all"?"sparkles":(CAT_ICON[k]||"calendar"),"ic-sm")} ${esc(label)}</button>`).join("")}</div>
+    ${list.length?`<div class="grid">${list.map(activityCard).join("")}</div>`:`<div class="empty">${icon("calendar","ic-lg")}<br>لا أنشطة في هذه الفئة بعد.</div>`}`;
 }
 function myReg(a){ const u=me(); return u?a.registrations.find(r=>r.userId===u.id):null; }
 function viewActivityDetail(){
   const a=db.activities.find(x=>x.id==routeArg);
-  if(!a) return `<div class="empty">النشاط غير موجود.</div>`;
+  if(!a) return `<div class="empty">${icon("calendar","ic-lg")}<br>النشاط غير موجود.</div>`;
   const u=me(), reg=myReg(a);
   const confirmed=a.registrations.filter(r=>r.status==="registered").length;
   const waiting=a.registrations.filter(r=>r.status==="waitlist").length;
   let action="";
   if(!u) action=`<button class="btn btn-gold" data-nav="account">سجّل دخولك للتسجيل في النشاط</button>`;
   else if(u.status!=="active") action=`<p class="tag gold">حسابك بانتظار قبول الإدارة — التسجيل في الأنشطة متاح للأعضاء المقبولين.</p>`;
-  else if(reg) action=`<p class="tag">${reg.status==="registered"?"✅ أنت مسجّل في هذا النشاط":"⏳ أنت في قائمة الانتظار"}</p>
+  else if(reg) action=`<p class="tag">${reg.status==="registered"?`${icon("check","ic-sm")} أنت مسجّل في هذا النشاط`:`${icon("clock","ic-sm")} أنت في قائمة الانتظار`}</p>
     <button class="btn btn-danger btn-sm" data-action="cancel-reg" data-id="${a.id}">إلغاء التسجيل</button>`;
   else action=`<button class="btn btn-gold" data-action="register-activity" data-id="${a.id}">${esc(t("register"))}</button>`;
   return `<article class="card"><span class="tag">${esc(catName(a.category))}</span>
     <h2>${esc(a.title)}</h2>
-    <p class="meta">📅 ${fmtDate(a.startsAt)}${a.endsAt?` ← ${fmtDate(a.endsAt)}`:""}<br>
-    📍 ${esc(a.location||"—")}${a.wilaya?` — ${esc(a.wilaya)}`:""}<br>
-    🎟️ المسجّلون ${confirmed}${a.capacity?` / ${a.capacity}`:""} • قائمة الانتظار ${waiting}
-    ${a.volunteerHours?`<br>🤝 ساعات تطوع عند الحضور: ${a.volunteerHours}`:""}
-    ${a.deadline?`<br>⏰ آخر أجل للتسجيل: ${fmtDate(a.deadline)}`:""}</p>
+    <p class="meta">${icon("calendar","ic-sm")} ${fmtDate(a.startsAt)}${a.endsAt?` ← ${fmtDate(a.endsAt)}`:""}<br>
+    ${icon("pin","ic-sm")} ${esc(a.location||"—")}${a.wilaya?` — ${esc(a.wilaya)}`:""}<br>${icon("ticket","ic-sm")} المسجّلون ${confirmed}${a.capacity?` / ${a.capacity}`:""} • قائمة الانتظار ${waiting}
+    ${a.volunteerHours?`<br>${icon("handshake","ic-sm")} ساعات تطوع عند الحضور: ${a.volunteerHours}`:""}
+    ${a.deadline?`<br>${icon("clock","ic-sm")} آخر أجل للتسجيل: ${fmtDate(a.deadline)}`:""}</p>
     <div>${nl2br(a.description)}</div>
     ${a.program?`<h3>البرنامج</h3><div>${nl2br(a.program)}</div>`:""}
     <div class="row" style="margin-top:16px">${action}</div></article>`;
@@ -270,7 +453,7 @@ function registerActivity(id){
   const status=(!a.capacity||confirmed<a.capacity)?"registered":"waitlist";
   a.registrations.push({userId:u.id,status,attended:false,at:new Date().toISOString()});
   save(); render();
-  toast(status==="registered"?"تم تسجيلك في النشاط ✅":"المقاعد مكتملة — أُضفت إلى قائمة الانتظار ⏳");
+  toast(status==="registered"?"تم تسجيلك في النشاط.":"المقاعد مكتملة — أُضفت إلى قائمة الانتظار.");
 }
 function cancelRegistration(id){
   const u=me(), a=db.activities.find(x=>x.id==id);
@@ -289,24 +472,24 @@ function cancelRegistration(id){
 function viewInitiatives(){
   const list=db.initiatives.filter(i=>i.status!=="rejected"||isAdmin());
   return `<div class="row between"><h2 class="section" style="margin:0">${esc(t("initiatives"))}</h2>
-    <button class="btn btn-gold btn-sm" data-action="propose-open">💡 ${esc(t("propose"))}</button></div>
+    <button class="btn btn-gold btn-sm" data-action="propose-open">${icon("lightbulb","ic-sm")} ${esc(t("propose"))}</button></div>
     <div style="height:14px"></div>
-    ${list.length?`<div class="grid">${list.map(initiativeCard).join("")}</div>`:`<div class="empty">لا مبادرات بعد.</div>`}`;
+    ${list.length?`<div class="grid">${list.map(initiativeCard).join("")}</div>`:`<div class="empty">${icon("sprout","ic-lg")}<br>لا مبادرات بعد.</div>`}`;
 }
 function viewInitiativeDetail(){
   const i=db.initiatives.find(x=>x.id==routeArg);
-  if(!i) return `<div class="empty">المبادرة غير موجودة.</div>`;
+  if(!i) return `<div class="empty">${icon("sprout","ic-lg")}<br>المبادرة غير موجودة.</div>`;
   const u=me(), inTeam=u&&i.team.includes(u.id);
   let action="";
   if(!u) action=`<button class="btn btn-gold" data-nav="account">سجّل دخولك للانضمام</button>`;
   else if(u.status!=="active") action=`<p class="tag gold">الانضمام لفرق العمل متاح للأعضاء المقبولين.</p>`;
-  else if(inTeam) action=`<p class="tag">✅ أنت في فريق العمل</p>
+  else if(inTeam) action=`<p class="tag">${icon("check","ic-sm")} أنت في فريق العمل</p>
     <button class="btn btn-danger btn-sm" data-action="leave-team" data-id="${i.id}">مغادرة الفريق</button>`;
   else if(i.status==="approved"||i.status==="in_progress")
     action=`<button class="btn btn-gold" data-action="join-team" data-id="${i.id}">${esc(t("joinTeam"))}</button>`;
   return `<article class="card"><span class="tag">${esc(i.category)}</span>
     <h2>${esc(i.title)}</h2>
-    <p class="meta">📍 ${esc(i.location||"—")} • المستفيدون ${i.beneficiaries||0}</p>
+    <p class="meta">${icon("pin","ic-sm")} ${esc(i.location||"—")} • المستفيدون ${i.beneficiaries||0}</p>
     <div>${nl2br(i.description)}</div>
     ${i.goals?`<h3>الأهداف</h3><div>${nl2br(i.goals)}</div>`:""}
     <h3>تقدم المبادرة: ${i.progress||0}%</h3>
@@ -325,7 +508,7 @@ function proposeForm(){
   const u=me();
   if(!u) return go("account");
   if(u.status!=="active") return toast("اقتراح المبادرات متاح للأعضاء المقبولين.");
-  openModal(`<h3>💡 اقتراح مبادرة</h3><form data-form="propose">
+  openModal(`<h3>${icon("lightbulb","ic-sm")} اقتراح مبادرة</h3><form data-form="propose">
     <div class="field"><label>عنوان المبادرة</label><input name="title" required minlength="3" maxlength="140"></div>
     <div class="field"><label>الصنف</label><select name="category">
       <option>تطوعية</option><option>اجتماعية</option><option>ثقافية</option><option>توعوية</option><option>تكوينية</option><option>بيئية</option></select></div>
@@ -363,7 +546,7 @@ function viewNotifications(){
     <div style="height:14px"></div>
     ${list.length?list.map(n=>`<div class="card notif ${n.readBy.includes(u.id)?"":"unread"}" style="margin-bottom:10px">
       <strong>${esc(n.title)}</strong><p class="meta">${fmtDate(n.createdAt)}</p><div>${nl2br(n.body)}</div></div>`).join("")
-      :`<div class="empty">لا إشعارات بعد.</div>`}`;
+      :`<div class="empty">${icon("bell","ic-lg")}<br>لا إشعارات بعد.</div>`}`;
 }
 
 /* ---------- Account ---------- */
@@ -405,10 +588,10 @@ function viewAccount(){
     </section>
     ${u.status==="pending"?`<p class="tag gold" style="margin-top:12px">طلب انضمامك بانتظار قبول الإدارة. بعد القبول يمكنك التسجيل في الأنشطة والانضمام لفرق المبادرات.</p>`:""}
     <div class="stats" style="margin-top:16px">
-      <div class="stat"><b>${userHours(u.id)}</b><span>${esc(t("volHours"))}</span></div>
-      <div class="stat"><b>${myActs.length}</b><span>أنشطة مسجّل فيها</span></div>
-      <div class="stat"><b>${myInits.length}</b><span>فرق مبادرات</span></div>
-      <div class="stat"><b>${myCerts.length}</b><span>${esc(t("certificates"))}</span></div>
+      <div class="stat"><span class="stat-ic">${icon("clock")}</span><b>${userHours(u.id)}</b><span>${esc(t("volHours"))}</span></div>
+      <div class="stat"><span class="stat-ic">${icon("calendar")}</span><b>${myActs.length}</b><span>أنشطة مسجّل فيها</span></div>
+      <div class="stat"><span class="stat-ic">${icon("sprout")}</span><b>${myInits.length}</b><span>فرق مبادرات</span></div>
+      <div class="stat"><span class="stat-ic">${icon("award")}</span><b>${myCerts.length}</b><span>${esc(t("certificates"))}</span></div>
     </div>
     <h2 class="section">مشاركاتي</h2>
     ${myActs.length?`<div class="grid">${myActs.map(activityCard).join("")}</div>`:`<div class="empty">لم تسجّل في أي نشاط بعد.</div>`}
@@ -429,7 +612,7 @@ function viewAccount(){
       <div class="field"><label>نبذة عني</label><textarea name="bio" rows="3">${esc(u.bio||"")}</textarea></div>
       <button class="btn">حفظ التعديلات</button></form></section>
     <div class="row" style="margin-top:18px">
-      ${isAdmin()?`<button class="btn btn-gold" data-nav="admin">🛠️ لوحة الإدارة</button>`:""}
+      ${isAdmin()?`<button class="btn btn-gold" data-nav="admin">${icon("shield","ic-sm")} لوحة الإدارة</button>`:""}
       <button class="btn btn-danger" data-action="logout">${esc(t("logout"))}</button>
     </div>`;
 }
@@ -444,7 +627,7 @@ async function doRegister(fd){
     role:first?"admin":"member",status:first?"active":"pending",
     memberNo:"IMC-"+String(db.seq.user).padStart(4,"0"),createdAt:new Date().toISOString()};
   db.users.push(user); db.sessionUserId=user.id; save(); go("account");
-  toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية 👑":"تم إنشاء حسابك — طلبك بانتظار قبول الإدارة.");
+  toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"تم إنشاء حسابك — طلبك بانتظار قبول الإدارة.");
 }
 async function doLogin(fd){
   const login=fd.get("login").trim().toLowerCase();
@@ -452,7 +635,7 @@ async function doLogin(fd){
   if(!u) return toast("لا يوجد حساب بهذه البيانات في هذا المتصفح.");
   const h=await hashPassword(fd.get("password"),u.salt);
   if(h!==u.passHash) return toast("كلمة المرور غير صحيحة.");
-  db.sessionUserId=u.id; save(); go("account"); toast(`مرحبًا ${u.name.split(" ")[0]} 👋`);
+  db.sessionUserId=u.id; save(); go("account"); toast(`مرحبًا ${u.name.split(" ")[0]}`);
 }
 function showCertificate(id){
   const c=db.certificates.find(x=>x.id==id); if(!c) return;
@@ -464,7 +647,7 @@ function showCertificate(id){
     <p class="meta">${fmtDate(c.at)} • رمز التحقق: <b dir="ltr">${esc(c.code)}</b></p>
     <p>نصنع اليوم... لنترك أثرًا يدوم</p></div>`;
   openModal(html+`<div class="row" style="margin-top:14px;justify-content:center">
-    <button class="btn btn-gold" data-action="print-cert" data-id="${c.id}">🖨️ طباعة / حفظ PDF</button></div>`);
+    <button class="btn btn-gold" data-action="print-cert" data-id="${c.id}">${icon("printer","ic-sm")} طباعة / حفظ PDF</button></div>`);
 }
 function printCertificate(id){
   const c=db.certificates.find(x=>x.id==id); if(!c) return;
@@ -478,10 +661,10 @@ function viewAdmin(){
   if(!isAdmin()) return `<div class="empty">لوحة الإدارة متاحة للمسؤول فقط.<br><br>
     <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`;
   const tabs=[["users","الأعضاء وطلبات الانضمام"],["activities","الأنشطة"],["initiatives","المبادرات"],
-    ["posts","الأخبار"],["certificates","الشهادات"],["notify","الإشعارات"],["media","المعرض"],["settings","الإعدادات"]];
-  const body={users:adminUsers,activities:adminActivities,initiatives:adminInitiatives,posts:adminPosts,
+    ["posts","الأخبار"],["memberposts","منشورات الأعضاء"],["certificates","الشهادات"],["notify","الإشعارات"],["media","المعرض"],["settings","الإعدادات"]];
+  const body={users:adminUsers,activities:adminActivities,initiatives:adminInitiatives,posts:adminPosts,memberposts:adminMemberPosts,
     certificates:adminCertificates,notify:adminNotify,media:adminMedia,settings:adminSettings}[adminTab]();
-  return `<h2 class="section">🛠️ لوحة تحكم الإدارة</h2>
+  return `<h2 class="section">${icon("shield","ic-sm")} لوحة تحكم الإدارة</h2>
     <div class="tabs">${tabs.map(([k,label])=>
       `<button class="chip ${adminTab===k?"active":""}" data-admin-tab="${k}">${label}</button>`).join("")}</div>${body}`;
 }
@@ -523,7 +706,7 @@ function activityForm(a={}){
     <button class="btn btn-gold">حفظ النشاط</button></form>`;
 }
 function adminActivities(){
-  return `<button class="btn btn-gold btn-sm" data-action="activity-open">➕ إضافة نشاط</button>
+  return `<button class="btn btn-gold btn-sm" data-action="activity-open">${icon("plus","ic-sm")} إضافة نشاط</button>
     <div style="height:12px"></div><div class="table-wrap"><table>
     <tr><th>النشاط</th><th>التاريخ</th><th>المسجّلون</th><th>إجراءات</th></tr>
     ${db.activities.map(a=>`<tr><td><b>${esc(a.title)}</b><br><span class="meta">${esc(catName(a.category))} • ${esc(a.status)}</span></td>
@@ -540,7 +723,7 @@ function attendanceForm(a){
   const regs=a.registrations.filter(r=>r.status==="registered");
   openModal(`<h3>تسجيل حضور: ${esc(a.title)}</h3>
     ${regs.length?regs.map(r=>`<div class="row between card" style="margin-bottom:8px">
-      <span><b>${esc(userName(r.userId))}</b> ${r.attended?'<span class="tag">حاضر ✅</span>':""}</span>
+      <span><b>${esc(userName(r.userId))}</b> ${r.attended?'<span class="tag">حاضر</span>':""}</span>
       ${r.attended?"":`<button class="btn btn-sm" data-action="attend" data-id="${a.id}" data-user="${r.userId}">تسجيل حضور (+${a.volunteerHours||0} ساعة)</button>`}
       </div>`).join(""):`<div class="empty">لا مسجّلين بعد.</div>`}`);
 }
@@ -560,7 +743,7 @@ function initiativeForm(i={}){
     <button class="btn btn-gold">حفظ المبادرة</button></form>`;
 }
 function adminInitiatives(){
-  return `<button class="btn btn-gold btn-sm" data-action="initiative-open">➕ إضافة مبادرة</button>
+  return `<button class="btn btn-gold btn-sm" data-action="initiative-open">${icon("plus","ic-sm")} إضافة مبادرة</button>
     <div style="height:12px"></div><div class="table-wrap"><table>
     <tr><th>المبادرة</th><th>الحالة</th><th>الفريق</th><th>إجراءات</th></tr>
     ${db.initiatives.map(i=>`<tr><td><b>${esc(i.title)}</b>${i.createdBy?`<br><span class="meta">اقترحها ${esc(userName(i.createdBy))}</span>`:""}</td>
@@ -584,7 +767,7 @@ function postForm(p={}){
     <div style="height:10px"></div><button class="btn btn-gold">حفظ المنشور</button></form>`;
 }
 function adminPosts(){
-  return `<button class="btn btn-gold btn-sm" data-action="post-open">➕ نشر خبر / إعلان</button>
+  return `<button class="btn btn-gold btn-sm" data-action="post-open">${icon("plus","ic-sm")} نشر خبر / إعلان</button>
     <div style="height:12px"></div><div class="table-wrap"><table>
     <tr><th>المنشور</th><th>النوع</th><th>إجراءات</th></tr>
     ${db.posts.map(p=>`<tr><td><b>${esc(p.title)}</b><br><span class="meta">${fmtDate(p.createdAt)}${p.published?"":" • مسودة"}</span></td>
@@ -592,6 +775,18 @@ function adminPosts(){
         <button class="btn btn-ghost btn-sm" data-action="post-open" data-id="${p.id}">تعديل</button>
         <button class="btn btn-danger btn-sm" data-action="post-delete" data-id="${p.id}">حذف</button>
       </div></td></tr>`).join("")}</table></div>`;
+}
+function adminMemberPosts(){
+  if(!db.memberPosts.length) return `<div class="empty">${icon("users","ic-lg")}<br>لا منشورات أعضاء بعد.</div>`;
+  return `<div class="table-wrap"><table><tr><th>المنشور</th><th>الكاتب</th><th>التفاعل</th><th>إجراءات</th></tr>
+  ${[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(p=>`<tr>
+    <td><b>${esc(p.title)}</b><br><span class="meta">${fmtDate(p.createdAt)}</span></td>
+    <td>${esc(userName(p.authorId))}</td>
+    <td>${icon("heart","ic-sm")} ${(p.likes||[]).length} • ${icon("comment","ic-sm")} ${(p.comments||[]).length}</td>
+    <td><div class="row">
+      <button class="btn btn-ghost btn-sm" data-nav="memberpost" data-arg="${p.id}">عرض</button>
+      <button class="btn btn-danger btn-sm" data-action="member-post-delete" data-id="${p.id}">${icon("trash","ic-sm")} حذف</button>
+    </div></td></tr>`).join("")}</table></div>`;
 }
 function adminCertificates(){
   const actives=db.users.filter(u=>u.status==="active");
@@ -655,6 +850,8 @@ document.addEventListener("click", e=>{
   if(e.target.closest("[data-close-modal]")){ closeModal(); return; }
   const chip=e.target.closest("[data-filter]");
   if(chip){ activityFilter=chip.dataset.filter; render(); return; }
+  const ntab=e.target.closest("[data-news-tab]");
+  if(ntab){ newsTab=ntab.dataset.newsTab; render(); return; }
   const tab=e.target.closest("[data-admin-tab]");
   if(tab){ adminTab=tab.dataset.adminTab; render(); return; }
   const btn=e.target.closest("[data-action]"); if(!btn) return;
@@ -664,10 +861,26 @@ document.addEventListener("click", e=>{
     case "register-activity": registerActivity(id); break;
     case "cancel-reg": cancelRegistration(id); break;
     case "join-team": { const i=db.initiatives.find(x=>x.id===id);
-      if(i&&!i.team.includes(me().id)){ i.team.push(me().id); save(); render(); toast("انضممت إلى فريق العمل 🌱"); } break; }
+      if(i&&!i.team.includes(me().id)){ i.team.push(me().id); save(); render(); toast("انضممت إلى فريق العمل."); } break; }
     case "leave-team": { const i=db.initiatives.find(x=>x.id===id);
       if(i){ i.team=i.team.filter(x=>x!==me().id); save(); render(); } break; }
     case "propose-open": proposeForm(); break;
+    case "member-post-open": openMemberPostForm(); break;
+    case "member-post-edit": { const p=db.memberPosts.find(x=>x.id===id);
+      if(p&&me()&&p.authorId===me().id) openMemberPostForm(p); break; }
+    case "member-post-delete": { const p=db.memberPosts.find(x=>x.id===id);
+      if(p&&me()&&(p.authorId===me().id||isAdmin())&&confirmDel("حذف هذا المنشور نهائيًا؟")){
+        db.memberPosts=db.memberPosts.filter(x=>x.id!==id); save();
+        if(route==="memberpost") go("news"); else render(); toast("حُذف المنشور."); } break; }
+    case "member-post-like": { const p=db.memberPosts.find(x=>x.id===id), u=me();
+      if(!u){ toast("سجّل دخولك للإعجاب بالمنشورات."); go("account"); break; }
+      if(p){ p.likes=p.likes||[];
+        p.likes=p.likes.includes(u.id)?p.likes.filter(x=>x!==u.id):[...p.likes,u.id];
+        save(); render(); } break; }
+    case "comment-delete": { const p=db.memberPosts.find(x=>x.id===id);
+      if(p&&confirmDel("حذف هذا التعليق؟")){
+        p.comments=(p.comments||[]).filter(c=>c.id!==+btn.dataset.comment);
+        save(); render(); } break; }
     case "update-open": openModal(`<h3>توثيق تقدم المبادرة</h3><form data-form="initiative-update" data-id="${id}">
       ${field("نص التحديث",area("text","",4))}
       ${field("نسبة التقدم الجديدة % (اختياري)",inp("progress","","type=number min=0 max=100"))}
@@ -681,7 +894,7 @@ document.addEventListener("click", e=>{
     /* admin */
     case "user-status": { const u=db.users.find(x=>x.id===id);
       if(u){ u.status=btn.dataset.v; save();
-        if(u.status==="active") notify(u.id,"تم قبول عضويتك 🎉","مرحبًا بك في نادي صُنّاع الأثر. يمكنك الآن التسجيل في الأنشطة والانضمام لفرق المبادرات.");
+        if(u.status==="active") notify(u.id,"تم قبول عضويتك","مرحبًا بك في نادي صُنّاع الأثر. يمكنك الآن التسجيل في الأنشطة والانضمام لفرق المبادرات.");
         save(); render(); toast("تم تحديث حالة العضو."); } break; }
     case "user-role": { const u=db.users.find(x=>x.id===id);
       if(u){ u.role="admin"; u.status="active"; save(); render(); toast("رُقّي العضو إلى مسؤول."); } break; }
@@ -704,7 +917,7 @@ document.addEventListener("click", e=>{
       db.initiatives=db.initiatives.filter(i=>i.id!==id); save(); render(); } break;
     case "initiative-status": { const i=db.initiatives.find(x=>x.id===id);
       if(i){ i.status=btn.dataset.v; save();
-        if(i.createdBy) notify(i.createdBy, i.status==="approved"?"اعتُمدت مبادرتك 🎉":"تحديث حول مبادرتك",
+        if(i.createdBy) notify(i.createdBy, i.status==="approved"?"اعتُمدت مبادرتك":"تحديث حول مبادرتك",
           `مبادرة «${i.title}» أصبحت: ${i.status==="approved"?"معتمدة":"مرفوضة"}.`);
         save(); render(); } break; }
     case "post-open": openModal(postForm(db.posts.find(p=>p.id===id)||{})); break;
@@ -727,11 +940,45 @@ document.addEventListener("submit", async e=>{
     else if(kind==="profile"){ const u=me();
       Object.assign(u,{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")});
       save(); render(); toast("حُفظ ملفك الشخصي."); }
+    else if(kind==="member-post"){
+      if(!canPublish()) return toast("النشر متاح للأعضاء المقبولين فقط.");
+      const title=str("title"), body=str("body");
+      if(title.length<3||!body) return toast("اكتب عنوانًا ونصًا للمنشور.");
+      let image="";
+      const file=fd.get("imageFile");
+      if(file&&file.size){ try{ image=await compressImageFile(file); }
+        catch(e){ return toast(e.message==="too-large"?"الصورة كبيرة جدًا حتى بعد الضغط — اختر صورة أصغر.":"تعذّرت قراءة الصورة — اختر ملف صورة صالحًا."); } }
+      if(!image&&str("imageUrl")){ image=safeImg(str("imageUrl"));
+        if(!image) return toast("رابط الصورة غير صالح — استخدم رابطًا يبدأ بـ https://"); }
+      if(id){ const p=db.memberPosts.find(x=>x.id===id);
+        if(!p||p.authorId!==me().id) return toast("لا يمكنك تعديل هذا المنشور.");
+        p.title=title; p.body=body; p.updatedAt=new Date().toISOString();
+        if(fd.get("removeImage")) p.image=""; else if(image) p.image=image;
+        if(!save()) return toast("مساحة التخزين في المتصفح ممتلئة — احذف صورة أو منشورًا قديمًا.");
+        closeModal(); newsTab="members"; render(); toast("حُفظ تعديل منشورك.");
+      } else {
+        const post={id:++db.seq.memberPost,authorId:me().id,title,body,image,
+          createdAt:new Date().toISOString(),updatedAt:null,likes:[],comments:[]};
+        db.memberPosts.push(post);
+        db.users.filter(x=>x.role==="admin"&&x.status==="active"&&x.id!==me().id)
+          .forEach(a=>notify(a.id,"منشور عضو جديد",`نشر ${me().name} منشورًا جديدًا: «${title}».`));
+        if(!save()){ db.memberPosts=db.memberPosts.filter(x=>x.id!==post.id);
+          return toast("مساحة التخزين في المتصفح ممتلئة — جرّب صورة أصغر أو دون صورة."); }
+        closeModal(); newsTab="members"; go("news"); toast("نُشر منشورك بنجاح.");
+      } }
+    else if(kind==="member-comment"){
+      if(!canPublish()) return toast("التعليق متاح للأعضاء المقبولين فقط.");
+      const p=db.memberPosts.find(x=>x.id===id), text=str("text");
+      if(!p||!text) return;
+      p.comments=p.comments||[];
+      p.comments.push({id:++db.seq.comment,userId:me().id,text,at:new Date().toISOString()});
+      if(p.authorId!==me().id) notify(p.authorId,"تعليق جديد على منشورك",`علّق ${me().name} على منشورك «${p.title}».`);
+      save(); render(); toast("نُشر تعليقك."); }
     else if(kind==="propose"){
       db.initiatives.push({id:++db.seq.initiative,title:str("title"),category:str("category"),
         description:str("description"),goals:str("goals"),location:str("location"),status:"proposed",
         progress:0,beneficiaries:0,team:[me().id],updates:[],results:"",createdBy:me().id});
-      save(); closeModal(); render(); toast("أُرسلت فكرتك لمراجعة الإدارة 💡"); }
+      save(); closeModal(); render(); toast("أُرسلت فكرتك لمراجعة الإدارة."); }
     else if(kind==="initiative-update"){ const i=db.initiatives.find(x=>x.id===id);
       i.updates.push({text:str("text"),by:me().id,at:new Date().toISOString()});
       if(fd.get("progress")!=="") i.progress=Math.min(100,Math.max(0,num("progress")));
@@ -763,7 +1010,7 @@ document.addEventListener("submit", async e=>{
         title:str("title")||"تقديرًا لمشاركته الفعالة في أنشطة النادي وصناعة الأثر في المجتمع.",
         code:"IMC-CERT-"+uid().toUpperCase().slice(0,8),at:new Date().toISOString()};
       db.certificates.push(cert);
-      notify(cert.userId,"شهادة جديدة 🏅",`صدرت لك ${cert.type} برمز تحقق ${cert.code}.`);
+      notify(cert.userId,"شهادة جديدة",`صدرت لك ${cert.type} برمز تحقق ${cert.code}.`);
       save(); render(); toast("صدرت الشهادة."); }
     else if(kind==="notify"&&isAdmin()){
       notify(fd.get("userId")?+fd.get("userId"):null,str("title"),str("body"));
@@ -781,6 +1028,11 @@ document.addEventListener("submit", async e=>{
         phone:str("phone"),address:str("address"),joinOpen:!!fd.get("joinOpen")};
       save(); render(); toast("حُفظت الإعدادات."); }
   }catch(err){ console.error(err); toast("حدث خطأ — حاول مرة أخرى."); }
+});
+document.addEventListener("input", e=>{
+  if(e.target.id==="searchInput"){ searchQuery=e.target.value;
+    const box=document.getElementById("searchResults");
+    if(box) box.innerHTML=searchResultsHtml(); }
 });
 document.getElementById("langBtn").addEventListener("click",()=>{
   lang = lang==="ar" ? "fr" : "ar";
@@ -812,7 +1064,7 @@ window.addEventListener("beforeinstallprompt", e => {
 window.addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
   refreshInstallBtn();
-  toast(lang==="fr" ? "Application installée ✅" : "تم تثبيت التطبيق ✅");
+  toast(lang==="fr" ? "Application installée." : "تم تثبيت التطبيق.");
 });
 document.getElementById("installBtn").addEventListener("click", async () => {
   if(deferredInstallPrompt){
@@ -824,14 +1076,14 @@ document.getElementById("installBtn").addEventListener("click", async () => {
   }
   // iOS Safari has no install prompt: explain the manual steps.
   openModal(lang==="fr"
-    ? `<h3>📲 Installer l'application</h3>
+    ? `<h3>${icon("download","ic-sm")} Installer l'application</h3>
        <p>Sur iPhone/iPad avec Safari :</p>
-       <ol><li>Appuyez sur le bouton <strong>Partager</strong> ⬆️ en bas de l'écran.</li>
+       <ol><li>Appuyez sur le bouton <strong>Partager</strong> en bas de l'écran.</li>
        <li>Choisissez <strong>« Sur l'écran d'accueil »</strong>.</li>
        <li>Appuyez sur <strong>Ajouter</strong> — l'icône du club apparaîtra sur votre écran d'accueil.</li></ol>`
-    : `<h3>📲 تثبيت التطبيق</h3>
+    : `<h3>${icon("download","ic-sm")} تثبيت التطبيق</h3>
        <p>على آيفون/آيباد عبر متصفح Safari:</p>
-       <ol><li>اضغط زر <strong>المشاركة</strong> ⬆️ أسفل الشاشة.</li>
+       <ol><li>اضغط زر <strong>المشاركة</strong> أسفل الشاشة.</li>
        <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
