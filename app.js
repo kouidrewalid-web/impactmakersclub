@@ -1,5 +1,6 @@
 "use strict";
-/* open-publishing-v4: anyone (guest, pending, member, admin) can publish initiatives/posts and like/comment.
+/* messenger-chat-v5: Messenger-style 1-to-1 chat for every registered person.
+   open-publishing-v4: anyone (guest, pending, member, admin) can publish initiatives/posts and like/comment.
    نادي صُنّاع الأثر – Impact Makers Club
    Standalone (no-server) edition. All data lives in this browser's localStorage.
    Passwords are stored only as salted SHA-256 hashes. See README for limits. */
@@ -14,7 +15,7 @@ const CATEGORIES = [
 ];
 const I18N = {
   ar:{club:"نادي صُنّاع الأثر",home:"الرئيسية",news:"الأخبار",activities:"الأنشطة",initiatives:"المبادرات",
-    gallery:"المعرض",account:"حسابي",admin:"الإدارة",notifications:"الإشعارات",login:"دخول",logout:"خروج",
+    gallery:"المعرض",messages:"المحادثات",account:"حسابي",admin:"الإدارة",notifications:"الإشعارات",login:"دخول",logout:"خروج",
     stats:"إحصائيات الأثر",latestNews:"آخر الأخبار والإعلانات",upcoming:"الأنشطة القادمة",
     members:"الأعضاء",initiativesDone:"مبادرات منجزة",beneficiaries:"المستفيدون",volHours:"ساعات التطوع",
     courses:"الدورات والورشات",certificates:"الشهادات",register:"التسجيل في النشاط",seatsLeft:"مقاعد متاحة",
@@ -23,7 +24,7 @@ const I18N = {
     publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك.",
     yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب."},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
-    initiatives:"Initiatives",gallery:"Galerie",account:"Mon compte",admin:"Admin",notifications:"Notifications",
+    initiatives:"Initiatives",gallery:"Galerie",messages:"Messages",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
     upcoming:"Activités à venir",members:"Membres",initiativesDone:"Initiatives réalisées",
     beneficiaries:"Bénéficiaires",volHours:"Heures de bénévolat",courses:"Formations et ateliers",
@@ -76,6 +77,8 @@ const ICON_PATHS = {
   sparkles:'<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>',
   send:'<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
+  chat:'<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/>',
+  back:'<path d="m15 18-6-6 6-6"/>',
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff:'<path d="M9.9 4.6A10.6 10.6 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-3.2 3.9M6.6 6.9A16.8 16.8 0 0 0 2 12s3.5 8 10 8c1.5 0 2.9-.4 4.1-1"/><path d="m2 2 20 20"/><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2"/>'
 };
@@ -88,7 +91,7 @@ const CAT_ICON = {course:"graduation",workshop:"lightbulb",campaign:"flag",socia
 function seed(){
   return {
     users:[], sessionUserId:null,
-    seq:{user:0,post:2,activity:3,initiative:2,certificate:0,notification:1,media:1,log:0,memberPost:0,comment:0},
+    seq:{user:0,post:2,activity:3,initiative:2,certificate:0,notification:1,media:1,log:0,memberPost:0,comment:0,message:0},
     settings:{about:"نادي صُنّاع الأثر – Impact Makers Club نادٍ شبابي جزائري يجمع الشباب حول المبادرات التطوعية والأنشطة الثقافية والتوعوية والتكوينية، لصناعة أثر إيجابي حقيقي في المجتمع. نؤمن أن كل شاب قادر على أن يكون صانع أثر في حيّه وولايته ووطنه.",
       facebook:"",instagram:"",youtube:"",tiktok:"",whatsapp:"",email:"",phone:"",address:"",joinOpen:true},
     posts:[
@@ -100,6 +103,7 @@ function seed(){
        body:"يفتح نادي صُنّاع الأثر باب الانضمام أمام الشباب الراغبين في التطوع وصناعة أثر إيجابي في مجتمعهم.\n\nأنشئ حسابك من التطبيق وأرسل طلب الانضمام، وستراجع الإدارة الطلبات وتتواصل مع المقبولين.\n\nكما نستقبل أفكاركم للمبادرات التطوعية والثقافية والتوعوية: فكرة صغيرة في حيّك قد تتحول إلى أثر يدوم. شاركنا فكرتك من قسم المبادرات: النشر مفتوح للجميع، ويرى مبادرتك كل زوار التطبيق ويمكنهم التفاعل معها والتعليق عليها."}
     ],
     memberPosts:[],
+    messages:[],
     activities:[
       {id:1,title:"اللقاء التعريفي الافتتاحي لنادي صُنّاع الأثر",category:"meeting",
        startsAt:"2027-01-09T10:00",endsAt:"2027-01-09T12:00",deadline:"2027-01-08T20:00",
@@ -143,6 +147,8 @@ const save = () => { try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); retu
   catch(e){ console.error(e); return false; } };
 /* migrate older saved databases */
 if(!Array.isArray(db.memberPosts)) db.memberPosts=[];
+if(!Array.isArray(db.messages)) db.messages=[];
+db.seq.message = db.seq.message || db.messages.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.seq.memberPost = db.seq.memberPost || db.memberPosts.length;
 db.seq.comment = db.seq.comment || 0;
 /* initiatives: direct publishing + interaction (likes/comments) */
@@ -225,12 +231,13 @@ function closeModal(){ document.getElementById("modal").classList.add("hidden");
 
 /* ---------- Navigation ---------- */
 let route = "home", routeArg = null, activityFilter = "all", adminTab = "users", newsTab = "official", searchQuery = "";
-const NAV = [["home","home"],["news","news"],["activities","calendar"],["initiatives","sprout"],["gallery","image"],["account","user"]];
+const NAV = [["home","home"],["news","news"],["activities","calendar"],["initiatives","sprout"],["messages","chat"],["gallery","image"],["account","user"]];
 function renderNav(){
   const items = NAV.slice();
   if(isAdmin()) items.push(["admin","shield"]);
+  const chatUnread = unreadChatCount();
   document.getElementById("bottomnav").innerHTML = items.map(([r,ic])=>
-    `<button data-nav="${r}" class="${route===r?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}</span>${esc(t(r))}</button>`).join("");
+    `<button data-nav="${r}" class="${(route===r||(r==="messages"&&route==="chat"))?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}${r==="messages"&&chatUnread?`<span class="nav-badge">${chatUnread>99?"99+":chatUnread}</span>`:""}</span>${esc(t(r))}</button>`).join("");
   document.querySelector("[data-i18n=club]").textContent = t("club");
   document.querySelector("[data-i18n=install]").textContent = t("install");
   const sb=document.getElementById("searchBtn"); if(sb){ sb.setAttribute("aria-label",t("search")); sb.title=t("search"); }
@@ -246,9 +253,11 @@ function render(){
   renderNav();
   const v=document.getElementById("view");
   const views={home:viewHome,news:viewNews,activities:viewActivities,initiatives:viewInitiatives,
-    gallery:viewGallery,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
+    gallery:viewGallery,messages:viewMessages,chat:viewChatThread,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
     activity:viewActivityDetail,initiative:viewInitiativeDetail,post:viewPostDetail,memberpost:viewMemberPostDetail};
-  v.innerHTML=(views[route]||viewHome)() + footerHtml();
+  v.innerHTML=(views[route]||viewHome)() + (route==="chat"?"":footerHtml());
+  if(route==="chat"){ renderNav(); /* opening a thread marks messages read: refresh unread badge */
+    const th=document.getElementById("chatThread"); if(th) th.scrollTop=th.scrollHeight; }
   document.querySelectorAll(".logo-img").forEach(img=>{ if(!img.src) img.src=window.IMC_LOGO; });
 }
 function footerHtml(){
@@ -624,9 +633,132 @@ function viewGallery(){
     return `<figure>${media}<figcaption>${esc(m.title)}${m.caption?`<div class="meta" style="font-weight:400">${esc(m.caption)}</div>`:""}</figcaption></figure>`;
   }).join("")}</div>`;
 }
-function notify(userId,title,body){
+
+/* ---------- Messenger: 1-to-1 chat for every registered person ---------- */
+const chatMsgs = (a,b) => (db.messages||[])
+  .filter(m=>(m.from===a&&m.to===b)||(m.from===b&&m.to===a))
+  .sort((x,y)=>new Date(x.at)-new Date(y.at) || x.id-y.id);
+const unreadFrom = (meId,otherId) => (db.messages||[]).filter(m=>m.from===otherId&&m.to===meId&&!m.read).length;
+function unreadChatCount(){ const u=me(); if(!u) return 0;
+  return (db.messages||[]).filter(m=>m.to===u.id&&!m.read).length; }
+const roleBadge = u => u.role==="admin"
+  ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
+  : u.status==="pending" ? `<span class="tag">${lang==="fr"?"En attente":"بانتظار القبول"}</span>`
+  : `<span class="tag">${lang==="fr"?"Membre":"عضو"}</span>`;
+const fmtTime = iso => new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ",
+  {hour:"2-digit",minute:"2-digit"}).format(new Date(iso));
+const fmtDay = iso => new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ",
+  {weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(iso));
+const sameDay = (a,b) => new Date(a).toDateString()===new Date(b).toDateString();
+function chatGuestPrompt(){
+  return `<h2 class="section">${icon("chat")} ${esc(t("messages"))}</h2>
+  <div class="empty">${icon("chat","ic-lg")}<br>
+  ${lang==="fr"?"Connectez-vous pour utiliser la messagerie et discuter avec les personnes inscrites au club."
+              :"سجّل دخولك لاستعمال المحادثات والدردشة مع الأشخاص المسجلين في النادي."}<br><br>
+  <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`;
+}
+function contactsHtml(query){
+  const u=me(); if(!u) return "";
+  const q=normalizeAr(query||"");
+  const rows=db.users.filter(x=>x.id!==u.id)
+    .filter(x=>!q||normalizeAr(x.name).includes(q)||normalizeAr(x.wilaya||"").includes(q))
+    .map(x=>{ const ms=chatMsgs(u.id,x.id); return {x,last:ms[ms.length-1]||null,unread:unreadFrom(u.id,x.id)}; })
+    .sort((a,b)=>{
+      if(a.last&&b.last) return new Date(b.last.at)-new Date(a.last.at);
+      if(a.last) return -1; if(b.last) return 1;
+      return a.x.name.localeCompare(b.x.name,"ar"); });
+  if(!rows.length) return `<div class="empty">${icon("users","ic-lg")}<br>${
+    db.users.length<=1
+      ? (lang==="fr"?"Aucune autre personne inscrite pour le moment. Les personnes inscrites apparaîtront ici pour discuter avec elles."
+                    :"لا يوجد أشخاص مسجلون آخرون بعد. سيظهر هنا كل شخص يسجّل في التطبيق لتتمكن من مراسلته.")
+      : (lang==="fr"?"Aucun contact ne correspond à votre recherche.":"لا جهة اتصال مطابقة لبحثك.")}</div>`;
+  return `<div class="chat-list">${rows.map(({x,last,unread})=>`
+    <button class="chat-row ${unread?"unread":""}" data-nav="chat" data-arg="${x.id}">
+      <span class="avatar">${esc(initials(x.name))}</span>
+      <span class="chat-row-main">
+        <span class="chat-row-top"><strong>${esc(x.name)}</strong>${roleBadge(x)}
+          ${last?`<span class="chat-time">${sameDay(last.at,new Date().toISOString())?fmtTime(last.at):fmtDay(last.at)}</span>`:""}</span>
+        <span class="chat-preview">${last
+          ? esc((last.from===u.id?(lang==="fr"?"Vous : ":"أنت: "):"")+last.text)
+          : (lang==="fr"?"Commencer la conversation":"ابدأ المحادثة")}</span>
+      </span>
+      ${unread?`<span class="chat-unread">${unread>99?"99+":unread}</span>`:""}
+    </button>`).join("")}</div>`;
+}
+let contactQuery="";
+function viewMessages(){
+  const u=me(); if(!u) return chatGuestPrompt();
+  return `<h2 class="section">${icon("chat")} ${esc(t("messages"))}</h2>
+  <div class="search-box">${icon("search")}
+    <input id="contactSearch" type="search" autocomplete="off" value="${esc(contactQuery)}"
+      placeholder="${lang==="fr"?"Rechercher une personne inscrite…":"ابحث عن شخص مسجل…"}" aria-label="${esc(t("search"))}">
+  </div>
+  <div id="contactsList">${contactsHtml(contactQuery)}</div>`;
+}
+function viewChatThread(){
+  const u=me(); if(!u) return chatGuestPrompt();
+  const other=db.users.find(x=>x.id===routeArg);
+  if(!other||other.id===u.id) return `<div class="empty">${icon("chat","ic-lg")}<br>${
+    lang==="fr"?"Conversation introuvable.":"المحادثة غير موجودة."}<br><br>
+    <button class="btn btn-gold" data-nav="messages">${esc(t("messages"))}</button></div>`;
+  let changed=false;
+  (db.messages||[]).forEach(m=>{ if(m.from===other.id&&m.to===u.id&&!m.read){ m.read=true; changed=true; } });
+  if(changed) save();
+  const ms=chatMsgs(u.id,other.id);
+  let lastDay="";
+  const bubbles=ms.map(m=>{
+    const sep=sameDay(m.at,lastDay)?"":`<div class="chat-day"><span>${esc(fmtDay(m.at))}</span></div>`;
+    lastDay=m.at;
+    return sep+`<div class="bubble-row ${m.from===u.id?"mine":"theirs"}">
+      <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}</span></div></div>`;
+  }).join("");
+  return `<section class="chat-wrap">
+    <div class="chat-head">
+      <button class="icon-btn chat-back" data-nav="messages" aria-label="${esc(t("messages"))}">${icon("back")}</button>
+      <span class="avatar">${esc(initials(other.name))}</span>
+      <div class="chat-head-main"><strong>${esc(other.name)}</strong>
+        <span class="meta">${other.wilaya?esc(other.wilaya)+" • ":""}${other.role==="admin"?(lang==="fr"?"Admin du club":"مسؤول النادي"):(lang==="fr"?"Personne inscrite":"شخص مسجل في النادي")}</span></div>
+      ${roleBadge(other)}
+    </div>
+    <div class="chat-thread" id="chatThread">
+      ${ms.length?bubbles:`<div class="empty" style="border:0;background:transparent">${icon("chat","ic-lg")}<br>${
+        lang==="fr"?"Aucun message pour le moment — écrivez le premier message.":"لا رسائل بعد — اكتب أول رسالة لبدء المحادثة."}</div>`}
+    </div>
+    <form class="chat-send" data-form="chat-send" data-id="${other.id}">
+      <input name="text" required maxlength="1000" autocomplete="off"
+        placeholder="${lang==="fr"?"Écrire un message…":"اكتب رسالة…"}" aria-label="${lang==="fr"?"Message":"الرسالة"}">
+      <button class="btn btn-gold chat-send-btn" aria-label="${lang==="fr"?"Envoyer":"إرسال"}">${icon("send")}</button>
+    </form>
+  </section>`;
+}
+function sendChatMessage(otherId,text){
+  const u=me(); if(!u) return false;
+  const other=db.users.find(x=>x.id===otherId);
+  if(!other||other.id===u.id) return false;
+  text=String(text||"").trim().slice(0,1000);
+  if(!text) return false;
+  const mine=(db.messages||[]).filter(m=>m.from===u.id);
+  const last=mine[mine.length-1];
+  if(last && Date.now()-new Date(last.at).getTime()<800){
+    toast(lang==="fr"?"Veuillez patienter un instant avant d'envoyer un autre message."
+                     :"انتظر لحظة قبل إرسال رسالة أخرى."); return false; }
+  db.messages.push({id:++db.seq.message,from:u.id,to:other.id,text,
+    at:new Date().toISOString(),read:false});
+  /* one coalesced unread notification per sender */
+  const existing=db.notifications.find(n=>n.userId===other.id&&n.chatFrom===u.id&&!n.readBy.includes(other.id));
+  if(existing){ existing.body=text.slice(0,140); existing.createdAt=new Date().toISOString(); }
+  else notify(other.id,
+    lang==="fr"?`Nouveau message de ${u.name}`:`رسالة جديدة من ${u.name}`,
+    text.slice(0,140),{chatFrom:u.id});
+  save(); render();
+  const input=document.querySelector('.chat-send input[name="text"]');
+  if(input) input.focus();
+  return true;
+}
+
+function notify(userId,title,body,extra){
   db.notifications.push({id:++db.seq.notification,title,body,audience:userId?"user":"all",
-    userId:userId||null,readBy:[],createdAt:new Date().toISOString()});
+    userId:userId||null,readBy:[],createdAt:new Date().toISOString(),...(extra||{})});
 }
 function viewNotifications(){
   const u=me();
@@ -638,7 +770,8 @@ function viewNotifications(){
     <button class="btn btn-ghost btn-sm" data-action="mark-read">تعليم الكل كمقروء</button></div>
     <div style="height:14px"></div>
     ${list.length?list.map(n=>`<div class="card notif ${n.readBy.includes(u.id)?"":"unread"}" style="margin-bottom:10px">
-      <strong>${esc(n.title)}</strong><p class="meta">${fmtDate(n.createdAt)}</p><div>${nl2br(n.body)}</div></div>`).join("")
+      <strong>${esc(n.title)}</strong><p class="meta">${fmtDate(n.createdAt)}</p><div>${nl2br(n.body)}</div>
+      ${n.chatFrom?`<div style="margin-top:8px"><button class="btn btn-sm" data-nav="chat" data-arg="${n.chatFrom}">${icon("chat","ic-sm")} ${lang==="fr"?"Ouvrir la conversation":"فتح المحادثة"}</button></div>`:""}</div>`).join("")
       :`<div class="empty">${icon("bell","ic-lg")}<br>لا إشعارات بعد.</div>`}`;
 }
 
@@ -1042,7 +1175,8 @@ document.addEventListener("submit", async e=>{
   const fd=new FormData(form), kind=form.dataset.form, id=+form.dataset.id||null;
   const num=k=>+(fd.get(k)||0), str=k=>(fd.get(k)||"").toString().trim();
   try{
-    if(kind==="register") await doRegister(fd);
+    if(kind==="chat-send"){ sendChatMessage(id,str("text")); }
+    else if(kind==="register") await doRegister(fd);
     else if(kind==="login") await doLogin(fd);
     else if(kind==="profile"){ const u=me();
       Object.assign(u,{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")});
@@ -1168,6 +1302,9 @@ document.addEventListener("submit", async e=>{
   }catch(err){ console.error(err); toast("حدث خطأ — حاول مرة أخرى."); }
 });
 document.addEventListener("input", e=>{
+  if(e.target.id==="contactSearch"){ contactQuery=e.target.value;
+    const box=document.getElementById("contactsList");
+    if(box) box.innerHTML=contactsHtml(contactQuery); }
   if(e.target.id==="searchInput"){ searchQuery=e.target.value;
     const box=document.getElementById("searchResults");
     if(box) box.innerHTML=searchResultsHtml(); }
