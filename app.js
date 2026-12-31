@@ -334,12 +334,23 @@ function identityByKey(key){
     return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest"),role:g?(g.relayRole||"guest"):"guest",installed:!!(g&&g.installed),anonymous:!!(g&&g.anonymous),gender:g?(g.gender||""):"",wilaya:g?(g.wilaya||""):"",lastSeen:g?(g.lastSeen||null):null,emailRegistered:!!(g&&g.emailRegistered),identityKey:g?(g.identityKey||""):"",publicKey:g?(g.publicKey||null):null,deviceId:g?(g.deviceId||""):""}; }
   return null;
 }
-const allIdentities = () => [
+const allIdentities = () => {
+  /* chat-fix-v22: duplicate stale records for the same person (reinstall /
+     new phone) made messages go to a dead device/key. Show only the
+     freshest record per email-identity/device. */
+  const byId=new Map();
+  for(const g of (db.guests||[])){
+    const k=g.identityKey||g.deviceId||g.id;
+    const prev=byId.get(k);
+    if(!prev||new Date(g.lastSeen||0)>new Date(prev.lastSeen||0)) byId.set(k,g);
+  }
+  return [
   ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",gender:u.gender||"",installed:!!u.installed,lastSeen:u.lastSeen||null})),
-  ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,role:g.relayRole||"guest",
+  ...[...byId.values()].map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,role:g.relayRole||"guest",
     wilaya:g.wilaya||"",gender:g.gender||"",installed:!!g.installed,anonymous:!!g.anonymous,lastSeen:g.lastSeen||null,
     emailRegistered:!!g.emailRegistered,identityKey:g.identityKey||"",publicKey:g.publicKey||null,deviceId:g.deviceId||""}))
-];
+  ];
+};
 /* presence: honest lastSeen in this browser copy (not real cross-device online) */
 function touchPresence(){
   const now=Date.now();
@@ -1159,7 +1170,7 @@ function viewChatThread(){
     const sep=sameDay(m.at,lastDay)?"":`<div class="chat-day"><span>${esc(fmtDay(m.at))}</span></div>`;
     lastDay=m.at;
     return sep+`<div class="bubble-row ${m.from===mine.key?"mine":"theirs"}">
-      <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}${m.from===mine.key?` • ${m.readByRecipient?(lang==="fr"?"Lu":"قُرئت"):m.pendingSync?(lang==="fr"?"En attente d'envoi":"بانتظار الإرسال"):(lang==="fr"?"Envoyé":"أُرسلت")}`:""}</span></div></div>`;
+      <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}${m.from===mine.key?` • ${m.readByRecipient?(lang==="fr"?"Lu":"قُرئت"):m.delivered?(lang==="fr"?"Reçu":"تم الاستلام"):m.pendingSync?(lang==="fr"?"En attente — dès que la personne ouvrira l'application":"في الانتظار حتى يفتح الطرف التطبيق"):(lang==="fr"?"Envoyé":"أُرسلت")}`:""}</span></div></div>`;
   }).join("");
   const subBase = other.kind==="guest" ? esc(t("guest"))
     : `${other.wilaya?esc(other.wilaya)+" • ":""}${other.role==="admin"?(lang==="fr"?"Admin du club":"مسؤول النادي"):(lang==="fr"?"Personne inscrite":"شخص مسجل في النادي")}`;
@@ -1197,7 +1208,12 @@ async function sendChatMessage(otherKey,text){
   }
   const mine=myIdentity();
   if(!mine){ toast(lang==="fr"?"Choisissez d'abord votre nom pour discuter.":"اختر اسمك أولًا لبدء المحادثة."); return false; }
-  const other=identityByKey(otherKey);
+  let other=identityByKey(otherKey);
+  if(other&&other.identityKey){
+    const fresh=allIdentities().filter(x=>x.identityKey===other.identityKey)
+      .sort((a,b)=>new Date(b.lastSeen||0)-new Date(a.lastSeen||0))[0];
+    if(fresh) other=fresh;
+  }
   if(!other||other.key===mine.key) return false;
   if(isBlockedBetween(mine.key,other.key)){
     toast(lang==="fr"?"Messagerie bloquée entre vous.":"المراسلة محظورة بينكما."); return false; }
@@ -3325,7 +3341,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
 /* ---------- chat-sync-v21 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
-const APP_VERSION="imc-v21";
+const APP_VERSION="imc-v22"; /* chat-fix-v22 */
 let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
@@ -3337,12 +3353,28 @@ function reloadForUpdate(newVersion){
   toast(L("يوجد تحديث جديد — جارٍ تحديث التطبيق تلقائيًا…","Mise à jour disponible — actualisation…"));
   setTimeout(()=>location.reload(),1200);
 }
+const versionNum=v=>{ const m=String(v||"").match(/v(\d+)/); return m?+m[1]:0; };
 async function checkForAppUpdate(manual){
   try{
-    const res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+    /* chat-fix-v22: installed copies opened from an old pinned link froze on
+       that version forever (relative version.json). Always compare with the
+       main branch and jump to it when newer. */
+    const mainBase="https://raw.githack.com/kouidrewalid-web/impactmakersclub/main/";
+    let res=await fetch(mainBase+"version.json?t="+Date.now(),{cache:"no-store"}).catch(()=>null);
+    let fromMain=!!(res&&res.ok);
+    if(!fromMain) res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
     if(!res.ok){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); return false; }
     const data=await res.json().catch(()=>null);
-    if(data&&data.version&&data.version!==APP_VERSION){ reloadForUpdate(data.version); return true; }
+    if(data&&data.version&&versionNum(data.version)>versionNum(APP_VERSION)){
+      if(fromMain&&location.hostname.includes("githack")&&!location.pathname.includes("/main/")){
+        try{ if(sessionStorage.getItem("imc_jumped_for")!==data.version){
+          sessionStorage.setItem("imc_jumped_for",data.version);
+          localStorage.setItem("imc_just_updated",data.version);
+          toast(L("يوجد تحديث جديد — جارٍ تحديث التطبيق تلقائيًا…","Mise à jour disponible…"));
+          setTimeout(()=>location.replace(mainBase+"index.html?update="+data.version),1000);
+          return true; } }catch(e){}
+      }
+      reloadForUpdate(data.version); return true; }
     if(manual) toast(L("التطبيق محدّث — أنت على أحدث نسخة ("+APP_VERSION+").","Application à jour ("+APP_VERSION+")."));
   }catch(e){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); }
   return false;
@@ -3490,6 +3522,7 @@ function serverCard(){
   return `<section class="card form-card" style="margin-top:16px">
     <h3>${icon("shield","ic-sm")} ${L("الخادم المركزي","Serveur central")}</h3>
     <p class="meta" id="serverCardStatus">${esc(serverStatusText())}</p>
+    <p class="meta">${L("تشخيص المزامنة","Diagnostic")} : ${typeof relayOnline!=="undefined"&&relayOnline===false?L("القنوات غير متصلة مؤقتًا","Canaux hors ligne"):L("قنوات المزامنة تعمل","Canaux actifs")} • ${L("آخر مزامنة","Dernière synchro")} ${typeof relayLastSync!=="undefined"&&relayLastSync?new Date(relayLastSync).toLocaleTimeString("ar-DZ"):"—"} • ${L("رسائل في الانتظار","Messages en attente")} ${typeof pendingChat==="function"?pendingChat().length:0}</p>
     <form data-form="server-settings">
       <div class="field"><label>${L("رابط الخادم المركزي","URL du serveur central")}</label>
       <input name="apiUrl" dir="ltr" placeholder="https://impact-makers-club-server.onrender.com" value="${esc(apiBase())}"></div>
@@ -3640,6 +3673,46 @@ const recipientAddress=other=>({
 function pendingChat(){ try{ return JSON.parse(localStorage.getItem(CHAT_PENDING_KEY)||"[]"); }catch(e){ return []; } }
 function savePendingChat(list){ try{ localStorage.setItem(CHAT_PENDING_KEY,
   JSON.stringify(list.slice(-50))); }catch(e){} }
+/* chat-fix-v22: never lose an addressed chat event. Events that arrive
+   before identity/key is ready, or fail decrypt (stale key), are kept and
+   retried; recipients ack delivery; senders resend unacked messages. */
+const CHAT_RETRY_KEY="imc_chat_retry";
+function chatRetryList(){ try{ return JSON.parse(localStorage.getItem(CHAT_RETRY_KEY)||"[]"); }catch(e){ return []; } }
+function saveChatRetry(list){ try{ localStorage.setItem(CHAT_RETRY_KEY,JSON.stringify(list.slice(-30))); }catch(e){} }
+function queueChatRetry(ev){
+  const list=chatRetryList().filter(x=>x.eventId!==ev.eventId);
+  list.push(ev); saveChatRetry(list);
+}
+let chatRetryBusy=false;
+async function retryChatEvents(){
+  if(chatRetryBusy||!relayEnabled()) return; chatRetryBusy=true;
+  try{ const list=chatRetryList(); if(!list.length) return;
+    const rest=[];
+    for(const ev of list){
+      const ok=await relayMergeChat(ev).catch(()=>false);
+      if(!ok&&!(db.messages||[]).some(m=>m.relayId===(ev.data||{}).msgId)) rest.push(ev);
+    }
+    saveChatRetry(rest);
+  } finally{ chatRetryBusy=false; }
+}
+function relayPublishChatAck(other,msgId){
+  if(!relayEnabled()||!other||!msgId) return;
+  relayPublish("chat_ack",{...recipientAddress(other),
+    fromIdentity:myIdentityKey(),fromName:relayStr(myDisplayName(),60),msgIds:[msgId]});
+}
+let chatResendAt=0;
+async function resendUnackedChat(){
+  const now=Date.now(); if(now-chatResendAt<60000||!relayEnabled()) return;
+  chatResendAt=now;
+  const mine=myKey();
+  const unacked=(db.messages||[]).filter(m=>m.from===mine&&m.relayId&&!m.delivered
+    &&!m.readByRecipient&&now-new Date(m.at).getTime()<7*24*3600*1000).slice(-10);
+  for(const m of unacked){
+    const other=identityByKey(m.to);
+    if(other&&(other.publicKey||String(other.key).startsWith("g:relay_")))
+      await relayPublishChat(other,m).catch(()=>false);
+  }
+}
 let presenceRequestAt=0;
 function requestPresence(other){
   const now=Date.now(); if(now-presenceRequestAt<20000) return; presenceRequestAt=now;
@@ -3660,6 +3733,7 @@ async function relayPublishChat(other,msg){
             "Message envoyé dès que la personne ouvrira l'application."));
     renderNav(); return false;
   }
+  relayPresence(false);
   try{
     const enc=await chatEncryptFor(pub,msg.text);
     relayPublish("chat_message",{...recipientAddress(other),
@@ -3690,7 +3764,10 @@ function relayPublishChatRead(other,msgIds){
 async function relayMergeChat(ev){
   const d=ev.data||{};
   if(ev.deviceId===relayDevice()||!addressedToMe(d)||!d.msgId) return false;
-  if((db.messages||[]).some(m=>m.relayId===d.msgId)) return false;
+  if((db.messages||[]).some(m=>m.relayId===d.msgId)){
+    const s0=guestRecordFor(ev.deviceId,d.fromIdentity);
+    if(s0) relayPublishChatAck(identityByKey("g:"+s0.id),d.msgId);
+    return true; }
   relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.fromName,
     role:d.role||"guest",lastSeen:ev.at,identityKey:d.fromIdentity,
     emailRegistered:!!d.emailRegistered,publicKey:d.senderPublicKey}});
@@ -3699,12 +3776,14 @@ async function relayMergeChat(ev){
   if(isBlockedBetween(myKey(),senderKey)) return false;
   let text;
   try{ text=await chatDecryptFrom(d.senderPublicKey,d.iv,d.cipher); }
-  catch(e){ return false; /* not readable by me: wrong recipient / bad key */ }
+  catch(e){ queueChatRetry(ev); relayPresenceAt=0; relayPresence(true);
+    return false; /* stale key / identity not ready: retry, never drop */ }
   text=relayStr(text,1000); if(!text) return false;
   const inThread=route==="chat"&&routeArg===senderKey;
   db.messages.push({id:++db.seq.message,relayId:d.msgId,from:senderKey,to:myKey(),
     text,at:d.at||ev.at,read:inThread});
   save();
+  relayPublishChatAck(identityByKey(senderKey),d.msgId);
   notifyKey(myKey(),L(`رسالة جديدة من ${relayStr(d.fromName,60)||"مستخدم النادي"}`,
       `Nouveau message de ${relayStr(d.fromName,60)||"un utilisateur"}`),
     text.slice(0,140),{chatFrom:senderKey,dedupeKey:"chat:"+d.msgId});
@@ -3852,7 +3931,21 @@ function relayUpsertMember(ev){
   if(d.publicKey&&JSON.stringify(d.publicKey)!==JSON.stringify(g.publicKey)){
     g.publicKey=d.publicKey; setTimeout(flushPendingChat,300); }
   if(d.installed) g.installed=true;
-  g.anonymous=!!d.anonymous; return true;
+  g.anonymous=!!d.anonymous;
+  /* chat-fix-v22: merge duplicate records of same email identity/device */
+  if(g.identityKey||g.deviceId){
+    const dups=(db.guests||[]).filter(x=>x!==g&&((g.identityKey&&x.identityKey===g.identityKey)
+      ||(g.deviceId&&x.deviceId===g.deviceId)));
+    for(const dup of dups){
+      const oldKey="g:"+dup.id, newKey="g:"+g.id;
+      (db.messages||[]).forEach(m=>{ if(m.from===oldKey)m.from=newKey; if(m.to===oldKey)m.to=newKey; });
+      (db.friendRequests||[]).forEach(r=>{ if(r.from===oldKey)r.from=newKey; if(r.to===oldKey)r.to=newKey;
+        if(r.fromKey===oldKey)r.fromKey=newKey; if(r.toKey===oldKey)r.toKey=newKey; });
+      if(!g.publicKey&&dup.publicKey) g.publicKey=dup.publicKey;
+    }
+    if(dups.length) db.guests=db.guests.filter(x=>!dups.includes(x));
+  }
+  return true;
 }
 function relayMerge(ev){
   if(!ev||ev.v!==1||!ev.eventId||relaySeen.has(ev.eventId)) return false;
@@ -3925,8 +4018,15 @@ function relayMerge(ev){
     }
   }
   else if(ev.type==="chat_message"){
-    if(addressedToMe(d)&&ev.deviceId!==relayDevice()){
-      relayMergeChat(ev); changed=true; /* async decrypt inserts + renders */
+    if(ev.deviceId!==relayDevice()){
+      if(addressedToMe(d)){ relayMergeChat(ev); changed=true; }
+      else queueChatRetry(ev); /* identity hash may not be ready yet */
+    }
+  }
+  else if(ev.type==="chat_ack"){
+    if(addressedToMe(d)&&ev.deviceId!==relayDevice()&&Array.isArray(d.msgIds)){
+      (db.messages||[]).forEach(m=>{ if(d.msgIds.includes(m.relayId)&&m.from===myKey()){
+        m.delivered=true; m.pendingSync=false; changed=true; } });
     }
   }
   else if(ev.type==="chat_read"){
@@ -4027,13 +4127,13 @@ async function relayResyncNow(){
     :L("تعذّرت المزامنة — تحقق من الاتصال وستعيد المحاولة تلقائيًا.","Échec — nouvel essai automatique."));
   render();
 }
-function startRelaySync(){
+async function startRelaySync(){
   if(!relayEnabled()) return;
   relayMqttConnect();
-  chatIdentityRefresh().catch(()=>{});
+  await chatIdentityRefresh().catch(()=>{}); /* identity+key ready BEFORE polling */
   relayPresence(true);
-  relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); flushPendingChat(); });
-  setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); } },15000);
+  relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); flushPendingChat(); retryChatEvents(); resendUnackedChat(); });
+  setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); flushPendingChat(); retryChatEvents(); resendUnackedChat(); } },15000);
   window.addEventListener("focus",()=>{ relayPoll(); relayPresence(false); relayFlush(); });
   window.addEventListener("online",()=>{ relayMqttConnect(); relayPoll(); relayFlush(); });
   document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); } });
