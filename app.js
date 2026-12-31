@@ -1,5 +1,6 @@
 "use strict";
-/* نادي صُنّاع الأثر – Impact Makers Club
+/* open-publishing-v4: anyone (guest, pending, member, admin) can publish initiatives/posts and like/comment.
+   نادي صُنّاع الأثر – Impact Makers Club
    Standalone (no-server) edition. All data lives in this browser's localStorage.
    Passwords are stored only as salted SHA-256 hashes. See README for limits. */
 
@@ -19,7 +20,8 @@ const I18N = {
     courses:"الدورات والورشات",certificates:"الشهادات",register:"التسجيل في النشاط",seatsLeft:"مقاعد متاحة",
     joinTeam:"الانضمام لفريق العمل",propose:"نشر مبادرة",all:"الكل",readMore:"اقرأ المزيد",install:"تثبيت التطبيق",
     search:"بحث",searchPlaceholder:"ابحث عن خبر، نشاط، مبادرة، منشور عضو…",officialNews:"أخبار النادي",memberPosts:"منشورات الأعضاء",
-    publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك."},
+    publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك.",
+    yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب."},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
     initiatives:"Initiatives",gallery:"Galerie",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
@@ -28,7 +30,8 @@ const I18N = {
     certificates:"Certificats",register:"S'inscrire",seatsLeft:"places restantes",
     joinTeam:"Rejoindre l'équipe",propose:"Publier une initiative",all:"Tout",readMore:"Lire la suite",install:"Installer l'app",
     search:"Recherche",searchPlaceholder:"Rechercher une actualité, activité, initiative, publication…",officialNews:"Actualités du club",
-    memberPosts:"Publications des membres",publishPost:"Publier",like:"J'aime",comments:"Commentaires",noResults:"Aucun résultat."}
+    memberPosts:"Publications des membres",publishPost:"Publier",like:"J'aime",comments:"Commentaires",noResults:"Aucun résultat.",
+    yourName:"Votre nom (affiché avec votre publication)",guest:"Visiteur",publishOpen:"Publication ouverte à tous — sans compte."}
 };
 let lang = localStorage.getItem(LANG_KEY) || "ar";
 const t = k => (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k;
@@ -94,7 +97,7 @@ function seed(){
        body:"بسم الله نبدأ.\n\nيسرّ نادي صُنّاع الأثر – Impact Makers Club أن يعلن إطلاق تطبيقه الرسمي، منصة شبابية جزائرية تجمع الأعضاء حول المبادرات التطوعية والأنشطة الثقافية والتوعوية والتكوينية.\n\nمن خلال التطبيق يمكنكم:\n• إنشاء حساب وطلب الانضمام إلى النادي\n• متابعة الأنشطة والتسجيل فيها\n• نشر مبادرات تطوعية يراها الجميع والتفاعل معها والانضمام إلى فرق العمل\n• تتبّع ساعات التطوع وشهادات المشاركة\n• متابعة أخبار النادي وإعلاناته وإحصائيات أثره\n\nنصنع اليوم... لنترك أثرًا يدوم.\nمرحبًا بكل شاب وشابة يؤمنان أن الأثر يبدأ بخطوة."},
       {id:2,type:"news",pinned:false,published:true,createdAt:"2026-12-31T11:12:00",
        title:"فتح باب الانضمام واستقبال أفكار المبادرات",
-       body:"يفتح نادي صُنّاع الأثر باب الانضمام أمام الشباب الراغبين في التطوع وصناعة أثر إيجابي في مجتمعهم.\n\nأنشئ حسابك من التطبيق وأرسل طلب الانضمام، وستراجع الإدارة الطلبات وتتواصل مع المقبولين.\n\nكما نستقبل أفكاركم للمبادرات التطوعية والثقافية والتوعوية: فكرة صغيرة في حيّك قد تتحول إلى أثر يدوم. شاركنا فكرتك من قسم المبادرات بعد قبول عضويتك."}
+       body:"يفتح نادي صُنّاع الأثر باب الانضمام أمام الشباب الراغبين في التطوع وصناعة أثر إيجابي في مجتمعهم.\n\nأنشئ حسابك من التطبيق وأرسل طلب الانضمام، وستراجع الإدارة الطلبات وتتواصل مع المقبولين.\n\nكما نستقبل أفكاركم للمبادرات التطوعية والثقافية والتوعوية: فكرة صغيرة في حيّك قد تتحول إلى أثر يدوم. شاركنا فكرتك من قسم المبادرات: النشر مفتوح للجميع، ويرى مبادرتك كل زوار التطبيق ويمكنهم التفاعل معها والتعليق عليها."}
     ],
     memberPosts:[],
     activities:[
@@ -155,6 +158,44 @@ save();
 const me = () => db.users.find(u=>u.id===db.sessionUserId) || null;
 const isAdmin = () => { const u=me(); return !!u && u.role==="admin" && u.status==="active"; };
 const userName = id => { const u=db.users.find(x=>x.id===id); return u?u.name:"عضو"; };
+/* ---------- Open publishing: guests, pending users, members, admin ---------- */
+const GUEST_ID_KEY="imc_guest_id", GUEST_NAME_KEY="imc_guest_name";
+function guestId(){
+  let g=localStorage.getItem(GUEST_ID_KEY);
+  if(!g){ g="g_"+uid(); try{ localStorage.setItem(GUEST_ID_KEY,g); }catch(e){} }
+  return g;
+}
+const actorId = () => { const u=me(); return u?u.id:guestId(); };
+const savedGuestName = () => localStorage.getItem(GUEST_NAME_KEY)||"";
+function rememberGuestName(name){ try{ localStorage.setItem(GUEST_NAME_KEY,name); }catch(e){} }
+/* author display name for initiatives / member posts / comments (account or guest) */
+const authorNameOf = (accountId, guestName) =>
+  accountId ? userName(accountId) : (guestName || t("guest"));
+const initiativeAuthor = i => authorNameOf(i.createdBy, i.guestName);
+const postAuthor = p => authorNameOf(p.authorId, p.guestName);
+const commentAuthor = c => authorNameOf(c.userId, c.guestName);
+const guestNameField = () => me() ? "" :
+  `<div class="field"><label>${esc(t("yourName"))}</label>
+   <input name="guestName" required minlength="2" maxlength="60" autocomplete="name" value="${esc(savedGuestName())}"></div>`;
+function readGuestName(str){
+  if(me()) return "";
+  const name=str("guestName").slice(0,60);
+  if(name.length<2){ toast(lang==="fr"?"Écrivez votre nom pour publier.":"اكتب اسمك ليظهر مع منشورك."); return null; }
+  rememberGuestName(name); return name;
+}
+/* simple anti-spam: minimum interval between guest posts / comments in this browser */
+function guestRateOk(kind){
+  if(me()) return true;
+  const key="imc_last_guest_"+kind, wait=kind==="comment"?5000:10000;
+  const last=+(localStorage.getItem(key)||0), now=Date.now();
+  if(now-last<wait){
+    toast(lang==="fr"?"Veuillez patienter quelques secondes avant de publier à nouveau."
+                     :"انتظر بضع ثوانٍ قبل النشر مرة أخرى.");
+    return false;
+  }
+  try{ localStorage.setItem(key,String(now)); }catch(e){}
+  return true;
+}
 const userHours = id => db.volunteerLogs.filter(l=>l.userId===id).reduce((s,l)=>s+(+l.hours||0),0);
 function stats(){
   return {
@@ -241,7 +282,7 @@ const INIT_STATUS={approved:"منشورة",in_progress:"قيد التنفيذ",c
 const initiativeVisible=i=>{ const u=me();
   return (i.status!=="hidden"&&i.status!=="rejected")||isAdmin()||(u&&i.createdBy===u.id); };
 function initiativeLikeBtn(i){
-  const u=me(), liked=u&&(i.likes||[]).includes(u.id);
+  const liked=(i.likes||[]).includes(actorId());
   return `<button class="like-btn ${liked?"liked":""}" data-action="initiative-like" data-id="${i.id}"
     aria-label="${esc(t("like"))}" aria-pressed="${!!liked}">${icon("heart","ic-sm")} ${(i.likes||[]).length}</button>`;
 }
@@ -249,7 +290,7 @@ function initiativeCard(i){
   return `<article class="card"><span class="tag">${icon("sprout","ic-sm")} ${esc(i.category)}</span>
     <span class="tag gold">${INIT_STATUS[i.status]||esc(i.status)}</span>
     <h3>${esc(i.title)}</h3>
-    ${i.createdBy?`<p class="meta">${icon("user","ic-sm")} نشرها ${esc(userName(i.createdBy))}${i.createdAt?` • ${fmtDate(i.createdAt)}`:""}</p>`:""}
+    ${(i.createdBy||i.guestName)?`<p class="meta">${icon("user","ic-sm")} نشرها ${esc(initiativeAuthor(i))}${i.createdAt?` • ${fmtDate(i.createdAt)}`:""}</p>`:""}
     <p>${esc(i.description.slice(0,150))}${i.description.length>150?"…":""}</p>
     <div class="progress" aria-label="التقدم ${i.progress||0}%"><i style="width:${i.progress||0}%"></i></div>
     <p class="meta">التقدم ${i.progress||0}% • فريق العمل ${i.team.length} • المستفيدون ${i.beneficiaries||0}</p>
@@ -286,11 +327,10 @@ function viewHome(){
     <div class="grid">${db.initiatives.filter(initiativeVisible).slice(0,3).map(initiativeCard).join("")}</div>`;
 }
 /* ---------- News & member posts ---------- */
-const canPublish = () => { const u=me(); return !!u && u.status==="active"; };
 const initials = name => String(name||"ع").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
 const safeImg = url => /^(https?:\/\/|data:image\/)/i.test(String(url||"").trim()) ? String(url).trim() : "";
 function likeBtn(p){
-  const u=me(), liked=u && (p.likes||[]).includes(u.id);
+  const liked=(p.likes||[]).includes(actorId());
   return `<button class="like-btn ${liked?"liked":""}" data-action="member-post-like" data-id="${p.id}"
     aria-label="${esc(t("like"))}" aria-pressed="${!!liked}">${icon("heart","ic-sm")} ${(p.likes||[]).length}</button>`;
 }
@@ -298,8 +338,8 @@ function memberPostCard(p, full=false){
   const u=me(), mine=u && p.authorId===u.id;
   const img=safeImg(p.image);
   return `<article class="card member-post">
-    <div class="post-head"><span class="avatar" aria-hidden="true">${esc(initials(userName(p.authorId)))}</span>
-      <div><strong>${esc(userName(p.authorId))}</strong>
+    <div class="post-head"><span class="avatar" aria-hidden="true">${esc(initials(postAuthor(p)))}</span>
+      <div><strong>${esc(postAuthor(p))}</strong>
       <div class="meta">${fmtDate(p.createdAt)}${p.updatedAt?" • عُدّل":""}</div></div>
       <span class="tag gold">${icon("users","ic-sm")} ${esc(t("memberPosts"))}</span></div>
     <h3>${esc(p.title)}</h3>
@@ -315,16 +355,16 @@ function memberPostCard(p, full=false){
 function memberPostForm(p={}){
   return `<h3>${icon("edit","ic-sm")} ${p.id?"تعديل منشورك":esc(t("publishPost"))}</h3>
   <form data-form="member-post" data-id="${p.id||""}">
+    ${p.id?"":guestNameField()}
     <div class="field"><label>عنوان المنشور</label><input name="title" required minlength="3" maxlength="140" value="${esc(p.title||"")}"></div>
     <div class="field"><label>نص المنشور</label><textarea name="body" rows="6" required maxlength="4000">${esc(p.body||"")}</textarea></div>
     <div class="field"><label>صورة من جهازك (اختياري)</label><input name="imageFile" type="file" accept="image/*"></div>
     <div class="field"><label>أو رابط صورة (اختياري)</label><input name="imageUrl" dir="ltr" placeholder="https://…" value="${esc(p.image&&!p.image.startsWith("data:")?p.image:"")}"></div>
     ${p.image?`<label class="row"><input type="checkbox" name="removeImage" style="width:auto"> إزالة الصورة الحالية</label><div style="height:8px"></div>`:""}
     <button class="btn btn-gold">${icon("send","ic-sm")} ${p.id?"حفظ التعديلات":"نشر المنشور"}</button>
-    <p class="meta">يُنشر باسمك ويظهر لكل زوار التطبيق في هذا المتصفح. تُضغط الصورة المرفوعة تلقائيًا.</p></form>`;
+    <p class="meta">يُنشر باسمك ويظهر للجميع في هذا المتصفح، ويمكن لأي شخص الإعجاب به والتعليق عليه. تُضغط الصورة المرفوعة تلقائيًا.${me()?"":" منشورات الزوار لا يمكن تعديلها أو حذفها إلا من الإدارة."}</p></form>`;
 }
 function openMemberPostForm(p){
-  if(!canPublish()) return toast(me()?"النشر متاح للأعضاء المقبولين فقط.":"سجّل دخولك كعضو مقبول للنشر.");
   openModal(memberPostForm(p||{}));
 }
 async function compressImageFile(file){
@@ -348,10 +388,8 @@ function viewNews(){
     .sort((a,b)=>(b.pinned-a.pinned)||new Date(b.createdAt)-new Date(a.createdAt));
   const member=[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
   const u=me();
-  const publishBox = canPublish()
-    ? `<button class="btn btn-gold" data-action="member-post-open">${icon("plus","ic-sm")} ${esc(t("publishPost"))}</button>`
-    : `<p class="tag gold">${u?"النشر متاح للأعضاء المقبولين — حسابك بانتظار قبول الإدارة.":"سجّل دخولك كعضو مقبول لتتمكن من نشر منشوراتك."}</p>
-       ${u?"":`<button class="btn btn-gold btn-sm" data-nav="account">${icon("user","ic-sm")} ${esc(t("login"))}</button>`}`;
+  const publishBox = `<button class="btn btn-gold" data-action="member-post-open">${icon("plus","ic-sm")} ${esc(t("publishPost"))}</button>
+    <span class="tag gold">${esc(t("publishOpen"))}</span>`;
   return `<h2 class="section">${esc(t("news"))}</h2>
     <div class="tabs" role="tablist">
       <button class="chip ${newsTab==="official"?"active":""}" data-news-tab="official">${icon("news","ic-sm")} ${esc(t("officialNews"))}</button>
@@ -377,15 +415,15 @@ function viewMemberPostDetail(){
   return `${memberPostCard(p,true)}
     <h2 class="section">${icon("comment","ic-sm")} ${esc(t("comments"))} (${comments.length})</h2>
     ${comments.length?comments.map(c=>`<div class="card comment">
-      <div class="post-head"><span class="avatar sm" aria-hidden="true">${esc(initials(userName(c.userId)))}</span>
-      <div><strong>${esc(userName(c.userId))}</strong><div class="meta">${fmtDate(c.at)}</div></div>
-      ${(me()&&(c.userId===me().id||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="comment-delete" data-id="${p.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
+      <div class="post-head"><span class="avatar sm" aria-hidden="true">${esc(initials(commentAuthor(c)))}</span>
+      <div><strong>${esc(commentAuthor(c))}</strong><div class="meta">${fmtDate(c.at)}</div></div>
+      ${(me()&&((c.userId&&c.userId===me().id)||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="comment-delete" data-id="${p.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
       </div><div>${nl2br(c.text)}</div></div>`).join("")
       :`<div class="empty">${icon("comment","ic-lg")}<br>لا تعليقات بعد.</div>`}
-    ${canPublish()?`<section class="card" style="margin-top:14px"><form data-form="member-comment" data-id="${p.id}">
+    <section class="card" style="margin-top:14px"><form data-form="member-comment" data-id="${p.id}">
+      ${guestNameField()}
       <div class="field"><label>أضف تعليقًا</label><textarea name="text" rows="3" required maxlength="1000"></textarea></div>
-      <button class="btn btn-gold">${icon("send","ic-sm")} نشر التعليق</button></form></section>`
-      :`<p class="tag gold" style="margin-top:14px">التعليق متاح للأعضاء المقبولين.</p>`}`;
+      <button class="btn btn-gold">${icon("send","ic-sm")} نشر التعليق</button></form></section>`;
 }
 
 /* ---------- Search ---------- */
@@ -402,11 +440,11 @@ function searchAll(q){
   const add=(key,label,ic,items)=>{ if(items.length) groups.push({key,label,ic,items}); };
   add("posts",t("officialNews"),"news",db.posts.filter(p=>(p.published||isAdmin())&&hit(p.title,p.body))
     .map(p=>({title:p.title,snippet:p.body,route:"post",arg:p.id})));
-  add("memberPosts",t("memberPosts"),"users",db.memberPosts.filter(p=>hit(p.title,p.body,userName(p.authorId)))
-    .map(p=>({title:p.title,snippet:`${userName(p.authorId)} — ${p.body}`,route:"memberpost",arg:p.id})));
+  add("memberPosts",t("memberPosts"),"users",db.memberPosts.filter(p=>hit(p.title,p.body,postAuthor(p)))
+    .map(p=>({title:p.title,snippet:`${postAuthor(p)} — ${p.body}`,route:"memberpost",arg:p.id})));
   add("activities",t("activities"),"calendar",db.activities.filter(a=>(a.status==="published"||isAdmin())&&hit(a.title,a.description,a.location,catName(a.category)))
     .map(a=>({title:a.title,snippet:`${catName(a.category)} • ${a.location||""} — ${a.description}`,route:"activity",arg:a.id})));
-  add("initiatives",t("initiatives"),"sprout",db.initiatives.filter(i=>initiativeVisible(i)&&hit(i.title,i.description,i.category,i.location,i.createdBy?userName(i.createdBy):""))
+  add("initiatives",t("initiatives"),"sprout",db.initiatives.filter(i=>initiativeVisible(i)&&hit(i.title,i.description,i.category,i.location,initiativeAuthor(i)))
     .map(i=>({title:i.title,snippet:`${i.category} • ${i.location||""} — ${i.description}`,route:"initiative",arg:i.id})));
   add("gallery",t("gallery"),"image",db.media.filter(m=>hit(m.title,m.caption))
     .map(m=>({title:m.title,snippet:m.caption||"",route:"gallery",arg:null})));
@@ -495,13 +533,11 @@ function viewInitiatives(){
   const list=db.initiatives.filter(initiativeVisible)
     .sort((x,y)=>new Date(y.createdAt||0)-new Date(x.createdAt||0));
   const u=me();
-  const publishBox=canPublish()
-    ? `<button class="btn btn-gold btn-sm" data-action="initiative-publish-open">${icon("plus","ic-sm")} ${esc(t("propose"))}</button>`
-    : `<span class="tag gold">${u?"نشر المبادرات متاح للأعضاء المقبولين — حسابك بانتظار قبول الإدارة.":"سجّل دخولك كعضو مقبول لنشر مبادرة يراها الجميع."}</span>
-       ${u?"":`<button class="btn btn-gold btn-sm" data-nav="account">${icon("user","ic-sm")} ${esc(t("login"))}</button>`}`;
+  const publishBox=`<button class="btn btn-gold btn-sm" data-action="initiative-publish-open">${icon("plus","ic-sm")} ${esc(t("propose"))}</button>
+    <span class="tag gold">${esc(t("publishOpen"))}</span>`;
   return `<div class="row between"><h2 class="section" style="margin:0">${esc(t("initiatives"))}</h2>
     <div class="row">${publishBox}</div></div>
-    <p class="meta">مبادرات منشورة من أعضاء النادي وإدارته، ظاهرة للجميع مع الإعجاب والتعليقات والانضمام لفرق العمل.</p>
+    <p class="meta">أي شخص يستطيع نشر مبادرة هنا دون حساب، وتظهر فورًا للجميع مع الإعجاب والتعليقات. الانضمام لفرق العمل يبقى للأعضاء المقبولين.</p>
     ${list.length?`<div class="grid">${list.map(initiativeCard).join("")}</div>`
       :`<div class="empty">${icon("sprout","ic-lg")}<br>لا مبادرات منشورة بعد — كن أول من ينشر مبادرة.</div>`}`;
 }
@@ -520,8 +556,8 @@ function viewInitiativeDetail(){
   return `<article class="card"><span class="tag">${icon("sprout","ic-sm")} ${esc(i.category)}</span>
     <span class="tag gold">${INIT_STATUS[i.status]||esc(i.status)}</span>
     <h2>${esc(i.title)}</h2>
-    ${i.createdBy?`<div class="post-head"><span class="avatar" aria-hidden="true">${esc(initials(userName(i.createdBy)))}</span>
-      <div><strong>${esc(userName(i.createdBy))}</strong>
+    ${(i.createdBy||i.guestName)?`<div class="post-head"><span class="avatar" aria-hidden="true">${esc(initials(initiativeAuthor(i)))}</span>
+      <div><strong>${esc(initiativeAuthor(i))}</strong>
       <div class="meta">${i.createdAt?fmtDate(i.createdAt):""}${i.updatedAt?" • عُدّلت":""}</div></div></div>`:""}
     <p class="meta">${icon("pin","ic-sm")} ${esc(i.location||"—")} • المستفيدون ${i.beneficiaries||0}</p>
     <div>${nl2br(i.description)}</div>
@@ -547,20 +583,21 @@ function viewInitiativeDetail(){
     </article>
     <h2 class="section">${icon("comment","ic-sm")} ${esc(t("comments"))} (${comments.length})</h2>
     ${comments.length?comments.map(c=>`<div class="card comment">
-      <div class="post-head"><span class="avatar sm" aria-hidden="true">${esc(initials(userName(c.userId)))}</span>
-      <div><strong>${esc(userName(c.userId))}</strong><div class="meta">${fmtDate(c.at)}</div></div>
-      ${(u&&(c.userId===u.id||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="initiative-comment-delete" data-id="${i.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
+      <div class="post-head"><span class="avatar sm" aria-hidden="true">${esc(initials(commentAuthor(c)))}</span>
+      <div><strong>${esc(commentAuthor(c))}</strong><div class="meta">${fmtDate(c.at)}</div></div>
+      ${(u&&((c.userId&&c.userId===u.id)||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="initiative-comment-delete" data-id="${i.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
       </div><div>${nl2br(c.text)}</div></div>`).join("")
       :`<div class="empty">${icon("comment","ic-lg")}<br>لا تعليقات بعد — شارك رأيك أو دعمك.</div>`}
-    ${canPublish()?`<section class="card" style="margin-top:14px"><form data-form="initiative-comment" data-id="${i.id}">
+    <section class="card" style="margin-top:14px"><form data-form="initiative-comment" data-id="${i.id}">
+      ${guestNameField()}
       <div class="field"><label>أضف تعليقًا</label><textarea name="text" rows="3" required maxlength="1000"></textarea></div>
-      <button class="btn btn-gold">${icon("send","ic-sm")} نشر التعليق</button></form></section>`
-      :`<p class="tag gold" style="margin-top:14px">التعليق متاح للأعضاء المقبولين.</p>`}`;
+      <button class="btn btn-gold">${icon("send","ic-sm")} نشر التعليق</button></form></section>`;
 }
 function initiativePublishForm(i={}){
   const cats=["تطوعية","اجتماعية","ثقافية","توعوية","تكوينية","بيئية"];
   return `<h3>${icon("sprout","ic-sm")} ${i.id?"تعديل مبادرتك":esc(t("propose"))}</h3>
   <form data-form="initiative-publish" data-id="${i.id||""}">
+    ${i.id?"":guestNameField()}
     <div class="field"><label>عنوان المبادرة</label><input name="title" required minlength="3" maxlength="140" value="${esc(i.title||"")}"></div>
     <div class="field"><label>الصنف</label><select name="category">
       ${cats.map(c=>`<option ${i.category===c?"selected":""}>${c}</option>`).join("")}</select></div>
@@ -568,12 +605,9 @@ function initiativePublishForm(i={}){
     <div class="field"><label>الأهداف</label><textarea name="goals" rows="3" maxlength="2000">${esc(i.goals||"")}</textarea></div>
     <div class="field"><label>المكان / الحي</label><input name="location" maxlength="140" value="${esc(i.location||"")}"></div>
     <button class="btn btn-gold">${icon("send","ic-sm")} ${i.id?"حفظ التعديلات":"نشر المبادرة الآن"}</button>
-    <p class="meta">تُنشر مبادرتك فورًا باسمك ويراها الجميع في قسم المبادرات والرئيسية والبحث، ويمكن للأعضاء الإعجاب بها والتعليق والانضمام لفريق عملها.</p></form>`;
+    <p class="meta">تُنشر مبادرتك فورًا باسمك ويراها الجميع في قسم المبادرات والرئيسية والبحث، ويمكن لأي شخص الإعجاب بها والتعليق عليها.${me()?"":" مبادرات الزوار لا يمكن تعديلها أو حذفها إلا من الإدارة."}</p></form>`;
 }
 function openInitiativePublish(i){
-  const u=me();
-  if(!u) return go("account");
-  if(u.status!=="active") return toast("نشر المبادرات متاح للأعضاء المقبولين فقط.");
   openModal(initiativePublishForm(i||{}));
 }
 
@@ -805,7 +839,7 @@ function adminInitiatives(){
   return `<button class="btn btn-gold btn-sm" data-action="initiative-open">${icon("plus","ic-sm")} إضافة مبادرة</button>
     <div style="height:12px"></div><div class="table-wrap"><table>
     <tr><th>المبادرة</th><th>الحالة</th><th>الفريق</th><th>إجراءات</th></tr>
-    ${db.initiatives.map(i=>`<tr><td><b>${esc(i.title)}</b>${i.createdBy?`<br><span class="meta">نشرها ${esc(userName(i.createdBy))}</span>`:""}
+    ${db.initiatives.map(i=>`<tr><td><b>${esc(i.title)}</b>${(i.createdBy||i.guestName)?`<br><span class="meta">نشرها ${esc(initiativeAuthor(i))}</span>`:""}
         <br><span class="meta">${icon("heart","ic-sm")} ${(i.likes||[]).length} • ${icon("comment","ic-sm")} ${(i.comments||[]).length}</span></td>
       <td>${INIT_STATUS[i.status]||esc(i.status)} • ${i.progress||0}%</td><td>${i.team.length}</td>
       <td><div class="row">
@@ -843,7 +877,7 @@ function adminMemberPosts(){
   return `<div class="table-wrap"><table><tr><th>المنشور</th><th>الكاتب</th><th>التفاعل</th><th>إجراءات</th></tr>
   ${[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(p=>`<tr>
     <td><b>${esc(p.title)}</b><br><span class="meta">${fmtDate(p.createdAt)}</span></td>
-    <td>${esc(userName(p.authorId))}</td>
+    <td>${esc(postAuthor(p))}</td>
     <td>${icon("heart","ic-sm")} ${(p.likes||[]).length} • ${icon("comment","ic-sm")} ${(p.comments||[]).length}</td>
     <td><div class="row">
       <button class="btn btn-ghost btn-sm" data-nav="memberpost" data-arg="${p.id}">عرض</button>
@@ -929,15 +963,14 @@ document.addEventListener("click", e=>{
     case "initiative-publish-open": openInitiativePublish(); break;
     case "initiative-edit": { const i=db.initiatives.find(x=>x.id===id);
       if(i&&me()&&i.createdBy===me().id) openInitiativePublish(i); break; }
-    case "initiative-like": { const i=db.initiatives.find(x=>x.id===id), u=me();
-      if(!u){ toast("سجّل دخولك للإعجاب بالمبادرات."); go("account"); break; }
+    case "initiative-like": { const i=db.initiatives.find(x=>x.id===id), aid=actorId();
       if(i&&initiativeVisible(i)){ i.likes=i.likes||[];
-        i.likes=i.likes.includes(u.id)?i.likes.filter(x=>x!==u.id):[...i.likes,u.id];
+        i.likes=i.likes.includes(aid)?i.likes.filter(x=>x!==aid):[...i.likes,aid];
         save(); render(); } break; }
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
       if(i&&me()&&confirmDel("حذف هذا التعليق؟")){
         const c=(i.comments||[]).find(x=>x.id===+btn.dataset.comment);
-        if(c&&(c.userId===me().id||isAdmin())){
+        if(c&&((c.userId&&c.userId===me().id)||isAdmin())){
           i.comments=i.comments.filter(x=>x.id!==c.id); save(); render(); } } break; }
     case "initiative-hide": case "initiative-show": { const i=db.initiatives.find(x=>x.id===id);
       if(i&&isAdmin()){ i.status=act==="initiative-hide"?"hidden":"approved"; save(); render();
@@ -949,14 +982,14 @@ document.addEventListener("click", e=>{
       if(p&&me()&&(p.authorId===me().id||isAdmin())&&confirmDel("حذف هذا المنشور نهائيًا؟")){
         db.memberPosts=db.memberPosts.filter(x=>x.id!==id); save();
         if(route==="memberpost") go("news"); else render(); toast("حُذف المنشور."); } break; }
-    case "member-post-like": { const p=db.memberPosts.find(x=>x.id===id), u=me();
-      if(!u){ toast("سجّل دخولك للإعجاب بالمنشورات."); go("account"); break; }
+    case "member-post-like": { const p=db.memberPosts.find(x=>x.id===id), aid=actorId();
       if(p){ p.likes=p.likes||[];
-        p.likes=p.likes.includes(u.id)?p.likes.filter(x=>x!==u.id):[...p.likes,u.id];
+        p.likes=p.likes.includes(aid)?p.likes.filter(x=>x!==aid):[...p.likes,aid];
         save(); render(); } break; }
     case "comment-delete": { const p=db.memberPosts.find(x=>x.id===id);
-      if(p&&confirmDel("حذف هذا التعليق؟")){
-        p.comments=(p.comments||[]).filter(c=>c.id!==+btn.dataset.comment);
+      const c=p&&(p.comments||[]).find(x=>x.id===+btn.dataset.comment);
+      if(p&&c&&me()&&((c.userId&&c.userId===me().id)||isAdmin())&&confirmDel("حذف هذا التعليق؟")){
+        p.comments=p.comments.filter(x=>x.id!==c.id);
         save(); render(); } break; }
     case "update-open": openModal(`<h3>توثيق تقدم المبادرة</h3><form data-form="initiative-update" data-id="${id}">
       ${field("نص التحديث",area("text","",4))}
@@ -1015,7 +1048,8 @@ document.addEventListener("submit", async e=>{
       Object.assign(u,{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")});
       save(); render(); toast("حُفظ ملفك الشخصي."); }
     else if(kind==="member-post"){
-      if(!canPublish()) return toast("النشر متاح للأعضاء المقبولين فقط.");
+      const guestName=id?"":readGuestName(str); if(guestName===null) return;
+      if(!id&&!guestRateOk("post")) return;
       const title=str("title"), body=str("body");
       if(title.length<3||!body) return toast("اكتب عنوانًا ونصًا للمنشور.");
       let image="";
@@ -1025,56 +1059,63 @@ document.addEventListener("submit", async e=>{
       if(!image&&str("imageUrl")){ image=safeImg(str("imageUrl"));
         if(!image) return toast("رابط الصورة غير صالح — استخدم رابطًا يبدأ بـ https://"); }
       if(id){ const p=db.memberPosts.find(x=>x.id===id);
-        if(!p||p.authorId!==me().id) return toast("لا يمكنك تعديل هذا المنشور.");
+        if(!p||!me()||p.authorId!==me().id) return toast("لا يمكنك تعديل هذا المنشور.");
         p.title=title; p.body=body; p.updatedAt=new Date().toISOString();
         if(fd.get("removeImage")) p.image=""; else if(image) p.image=image;
         if(!save()) return toast("مساحة التخزين في المتصفح ممتلئة — احذف صورة أو منشورًا قديمًا.");
         closeModal(); newsTab="members"; render(); toast("حُفظ تعديل منشورك.");
       } else {
-        const post={id:++db.seq.memberPost,authorId:me().id,title,body,image,
+        const u=me();
+        const post={id:++db.seq.memberPost,authorId:u?u.id:null,guestName:u?"":guestName,title,body,image,
           createdAt:new Date().toISOString(),updatedAt:null,likes:[],comments:[]};
         db.memberPosts.push(post);
-        db.users.filter(x=>x.role==="admin"&&x.status==="active"&&x.id!==me().id)
-          .forEach(a=>notify(a.id,"منشور عضو جديد",`نشر ${me().name} منشورًا جديدًا: «${title}».`));
+        db.users.filter(x=>x.role==="admin"&&x.status==="active"&&(!u||x.id!==u.id))
+          .forEach(a=>notify(a.id,"منشور جديد",`نشر ${postAuthor(post)} منشورًا جديدًا: «${title}».`));
         if(!save()){ db.memberPosts=db.memberPosts.filter(x=>x.id!==post.id);
           return toast("مساحة التخزين في المتصفح ممتلئة — جرّب صورة أصغر أو دون صورة."); }
         closeModal(); newsTab="members"; go("news"); toast("نُشر منشورك بنجاح.");
       } }
     else if(kind==="member-comment"){
-      if(!canPublish()) return toast("التعليق متاح للأعضاء المقبولين فقط.");
+      const guestName=readGuestName(str); if(guestName===null) return;
+      if(!guestRateOk("comment")) return;
       const p=db.memberPosts.find(x=>x.id===id), text=str("text");
       if(!p||!text) return;
-      p.comments=p.comments||[];
-      p.comments.push({id:++db.seq.comment,userId:me().id,text,at:new Date().toISOString()});
-      if(p.authorId!==me().id) notify(p.authorId,"تعليق جديد على منشورك",`علّق ${me().name} على منشورك «${p.title}».`);
+      const u=me(), c={id:++db.seq.comment,userId:u?u.id:null,guestName:u?"":guestName,text,at:new Date().toISOString()};
+      p.comments=p.comments||[]; p.comments.push(c);
+      if(p.authorId&&(!u||p.authorId!==u.id))
+        notify(p.authorId,"تعليق جديد على منشورك",`علّق ${commentAuthor(c)} على منشورك «${p.title}».`);
       save(); render(); toast("نُشر تعليقك."); }
     else if(kind==="initiative-publish"){
-      if(!canPublish()) return toast("نشر المبادرات متاح للأعضاء المقبولين فقط.");
+      const guestName=id?"":readGuestName(str); if(guestName===null) return;
+      if(!id&&!guestRateOk("post")) return;
       const title=str("title"), description=str("description");
       if(title.length<3||!description) return toast("اكتب عنوانًا ووصفًا للمبادرة.");
       if(id){ const i=db.initiatives.find(x=>x.id===id);
-        if(!i||i.createdBy!==me().id) return toast("لا يمكنك تعديل هذه المبادرة.");
+        if(!i||!me()||i.createdBy!==me().id) return toast("لا يمكنك تعديل هذه المبادرة.");
         Object.assign(i,{title,category:str("category"),description,
           goals:str("goals"),location:str("location"),updatedAt:new Date().toISOString()});
         save(); closeModal(); render(); toast("حُفظ تعديل مبادرتك.");
       } else {
+        const u=me();
         const init={id:++db.seq.initiative,title,category:str("category"),description,
           goals:str("goals"),location:str("location"),status:"approved",
-          progress:0,beneficiaries:0,team:[me().id],updates:[],results:"",
-          createdBy:me().id,likes:[],comments:[],createdAt:new Date().toISOString(),updatedAt:null};
+          progress:0,beneficiaries:0,team:u?[u.id]:[],updates:[],results:"",
+          createdBy:u?u.id:null,guestName:u?"":guestName,likes:[],comments:[],
+          createdAt:new Date().toISOString(),updatedAt:null};
         db.initiatives.push(init);
-        db.users.filter(x=>x.role==="admin"&&x.status==="active"&&x.id!==me().id)
-          .forEach(a=>notify(a.id,"مبادرة جديدة منشورة",`نشر ${me().name} مبادرة جديدة: «${title}».`));
+        db.users.filter(x=>x.role==="admin"&&x.status==="active"&&(!u||x.id!==u.id))
+          .forEach(a=>notify(a.id,"مبادرة جديدة منشورة",`نشر ${initiativeAuthor(init)} مبادرة جديدة: «${title}».`));
         save(); closeModal(); go("initiative",init.id);
         toast("نُشرت مبادرتك — يراها الجميع الآن."); } }
     else if(kind==="initiative-comment"){
-      if(!canPublish()) return toast("التعليق متاح للأعضاء المقبولين فقط.");
+      const guestName=readGuestName(str); if(guestName===null) return;
+      if(!guestRateOk("comment")) return;
       const i=db.initiatives.find(x=>x.id===id), text=str("text");
       if(!i||!text||!initiativeVisible(i)) return;
-      i.comments=i.comments||[];
-      i.comments.push({id:++db.seq.comment,userId:me().id,text,at:new Date().toISOString()});
-      if(i.createdBy&&i.createdBy!==me().id)
-        notify(i.createdBy,"تعليق جديد على مبادرتك",`علّق ${me().name} على مبادرتك «${i.title}».`);
+      const u=me(), c={id:++db.seq.comment,userId:u?u.id:null,guestName:u?"":guestName,text,at:new Date().toISOString()};
+      i.comments=i.comments||[]; i.comments.push(c);
+      if(i.createdBy&&(!u||i.createdBy!==u.id))
+        notify(i.createdBy,"تعليق جديد على مبادرتك",`علّق ${commentAuthor(c)} على مبادرتك «${i.title}».`);
       save(); render(); toast("نُشر تعليقك."); }
     else if(kind==="initiative-update"){ const i=db.initiatives.find(x=>x.id===id);
       i.updates.push({text:str("text"),by:me().id,at:new Date().toISOString()});
