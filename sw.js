@@ -1,7 +1,7 @@
 "use strict";
 /* نادي صُنّاع الأثر – service worker: caches the app shell so the installed
    PWA opens fast and works offline. Bump CACHE_VERSION on every release. */
-const CACHE_VERSION = "imc-v20";
+const CACHE_VERSION = "imc-v21";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -33,7 +33,7 @@ self.addEventListener("activate", event => {
 self.addEventListener("fetch", event => {
   const req = event.request;
   if (req.method !== "GET" || !req.url.startsWith(self.location.origin)) return;
-  // posts-sync-fix-v20: version.json is always network-only, never cached.
+  // chat-sync-v21: version.json is always network-only, never cached.
   if (new URL(req.url).pathname.endsWith("/version.json")) {
     event.respondWith(fetch(req, { cache: "no-store" }));
     return;
@@ -45,7 +45,7 @@ self.addEventListener("fetch", event => {
     );
     return;
   }
-  // posts-sync-fix-v20: network-first for code (app.js/styles/config/index)
+  // chat-sync-v21: network-first for code (app.js/styles/config/index)
   // so installed users receive updates immediately; cache fallback offline.
   if (/\/(app\.js|styles\.css|config\.js|index\.html)$/.test(new URL(req.url).pathname)) {
     event.respondWith(

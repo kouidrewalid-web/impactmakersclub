@@ -143,6 +143,7 @@ const ICON_PATHS = {
   rain:'<path d="M17.5 15a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 7.6 4.2 4.2 0 0 0 7 15z"/><path d="m8 18-1 2.5M12.5 18l-1 2.5M17 18l-1 2.5"/>',
   snow:'<path d="M17.5 15a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 7.6 4.2 4.2 0 0 0 7 15z"/><path d="M8 18.5h.01M12 20h.01M16 18.5h.01M10 21.5h.01M14 21.5h.01" stroke-width="2.6"/>',
   storm:'<path d="M17.5 15a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 7.6 4.2 4.2 0 0 0 7 15z"/><path d="m12.5 15-2.2 3.6h3L11 22"/>',
+  mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>'
 };
 const icon = (name, cls="") =>
@@ -330,13 +331,14 @@ function identityByKey(key){
   if(key.startsWith("u:")){ const u=db.users.find(x=>x.id===+key.slice(2));
     return u?{key,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",lastSeen:u.lastSeen||null}:null; }
   if(key.startsWith("g:")){ const g=(db.guests||[]).find(x=>x.id===key.slice(2));
-    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest"),role:g?(g.relayRole||"guest"):"guest",installed:!!(g&&g.installed),anonymous:!!(g&&g.anonymous),gender:g?(g.gender||""):"",wilaya:g?(g.wilaya||""):"",lastSeen:g?(g.lastSeen||null):null}; }
+    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest"),role:g?(g.relayRole||"guest"):"guest",installed:!!(g&&g.installed),anonymous:!!(g&&g.anonymous),gender:g?(g.gender||""):"",wilaya:g?(g.wilaya||""):"",lastSeen:g?(g.lastSeen||null):null,emailRegistered:!!(g&&g.emailRegistered),identityKey:g?(g.identityKey||""):"",publicKey:g?(g.publicKey||null):null,deviceId:g?(g.deviceId||""):""}; }
   return null;
 }
 const allIdentities = () => [
   ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",gender:u.gender||"",installed:!!u.installed,lastSeen:u.lastSeen||null})),
   ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,role:g.relayRole||"guest",
-    wilaya:g.wilaya||"",gender:g.gender||"",installed:!!g.installed,anonymous:!!g.anonymous,lastSeen:g.lastSeen||null}))
+    wilaya:g.wilaya||"",gender:g.gender||"",installed:!!g.installed,anonymous:!!g.anonymous,lastSeen:g.lastSeen||null,
+    emailRegistered:!!g.emailRegistered,identityKey:g.identityKey||"",publicKey:g.publicKey||null,deviceId:g.deviceId||""}))
 ];
 /* presence: honest lastSeen in this browser copy (not real cross-device online) */
 function touchPresence(){
@@ -1058,14 +1060,14 @@ const chatMsgs = (a,b) => (db.messages||[])
 const unreadFrom = (meKey,otherKey) => (db.messages||[]).filter(m=>m.from===otherKey&&m.to===meKey&&!m.read).length;
 function unreadChatCount(){ const k=myChatKey();
   return (db.messages||[]).filter(m=>m.to===k&&!m.read).length; }
-const roleBadge = x => x.kind==="guest"
+const roleBadge = x => (x.emailRegistered?`<span class="tag gold">${icon("mail","ic-sm")} ${lang==="fr"?"Inscrit par e-mail":"مسجل بالإيميل"}</span>`:"")+(x.kind==="guest"
   ? (x.role==="admin" ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
     : x.role==="member" ? `<span class="tag">${icon("userCheck","ic-sm")} ${lang==="fr"?"Membre":"عضو"}</span>`
     : `<span class="tag">${icon("user","ic-sm")} ${esc(t("guest"))}</span>`)
   : x.role==="admin"
   ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
   : x.status==="pending" ? `<span class="tag">${lang==="fr"?"En attente":"بانتظار القبول"}</span>`
-  : `<span class="tag">${lang==="fr"?"Membre":"عضو"}</span>`;
+  : `<span class="tag">${lang==="fr"?"Membre":"عضو"}</span>`);
 const fmtTime = iso => new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ",
   {hour:"2-digit",minute:"2-digit"}).format(new Date(iso));
 const fmtDay = iso => new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ",
@@ -1146,17 +1148,18 @@ function viewChatThread(){
   if(!other||other.key===mine.key) return `<div class="empty">${icon("chat","ic-lg")}<br>${
     lang==="fr"?"Conversation introuvable.":"المحادثة غير موجودة."}<br><br>
     <button class="btn btn-gold" data-nav="messages">${esc(t("messages"))}</button></div>`;
-  let changed=false;
-  (db.messages||[]).forEach(m=>{ if(m.from===other.key&&m.to===mine.key&&!m.read){ m.read=true; changed=true; } });
+  let changed=false; const newlyRead=[];
+  (db.messages||[]).forEach(m=>{ if(m.from===other.key&&m.to===mine.key&&!m.read){ m.read=true; changed=true; if(m.relayId) newlyRead.push(m.relayId); } });
   if(changed){ save();
-    if(serverMode()) api("/api/messages/read",{method:"POST",body:{from:other.key}}).catch(()=>{}); }
+    if(serverMode()) api("/api/messages/read",{method:"POST",body:{from:other.key}}).catch(()=>{});
+    else if(newlyRead.length&&typeof relayPublishChatRead==="function") relayPublishChatRead(other,newlyRead); }
   const ms=chatMsgs(mine.key,other.key);
   let lastDay="";
   const bubbles=ms.map(m=>{
     const sep=sameDay(m.at,lastDay)?"":`<div class="chat-day"><span>${esc(fmtDay(m.at))}</span></div>`;
     lastDay=m.at;
     return sep+`<div class="bubble-row ${m.from===mine.key?"mine":"theirs"}">
-      <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}</span></div></div>`;
+      <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}${m.from===mine.key?` • ${m.readByRecipient?(lang==="fr"?"Lu":"قُرئت"):m.pendingSync?(lang==="fr"?"En attente d'envoi":"بانتظار الإرسال"):(lang==="fr"?"Envoyé":"أُرسلت")}`:""}</span></div></div>`;
   }).join("");
   const subBase = other.kind==="guest" ? esc(t("guest"))
     : `${other.wilaya?esc(other.wilaya)+" • ":""}${other.role==="admin"?(lang==="fr"?"Admin du club":"مسؤول النادي"):(lang==="fr"?"Personne inscrite":"شخص مسجل في النادي")}`;
@@ -1196,7 +1199,7 @@ async function sendChatMessage(otherKey,text){
   if(!mine){ toast(lang==="fr"?"Choisissez d'abord votre nom pour discuter.":"اختر اسمك أولًا لبدء المحادثة."); return false; }
   const other=identityByKey(otherKey);
   if(!other||other.key===mine.key) return false;
-  if(mine.kind==="user"&&other.kind==="user"&&isBlockedBetween(mine.id,other.id)){
+  if(isBlockedBetween(mine.key,other.key)){
     toast(lang==="fr"?"Messagerie bloquée entre vous.":"المراسلة محظورة بينكما."); return false; }
   text=String(text||"").trim().slice(0,1000);
   if(!text) return false;
@@ -1205,8 +1208,9 @@ async function sendChatMessage(otherKey,text){
   if(last && Date.now()-new Date(last.at).getTime()<800){
     toast(lang==="fr"?"Veuillez patienter un instant avant d'envoyer un autre message."
                      :"انتظر لحظة قبل إرسال رسالة أخرى."); return false; }
-  db.messages.push({id:++db.seq.message,from:mine.key,to:other.key,text,
-    at:new Date().toISOString(),read:false});
+  const chatMsg={id:++db.seq.message,relayId:"cm_"+uid()+uid(),from:mine.key,to:other.key,text,
+    at:new Date().toISOString(),read:false};
+  db.messages.push(chatMsg);
   /* registered recipients also get a coalesced in-app notification;
      guest recipients see the unread badge when they return */
   if(other.kind==="user"){
@@ -1219,6 +1223,8 @@ async function sendChatMessage(otherKey,text){
   save(); render();
   const input=document.querySelector('.chat-send input[name="text"]');
   if(input) input.focus();
+  /* chat-sync-v21: deliver to the other phone automatically (encrypted) */
+  if(typeof relayPublishChat==="function") relayPublishChat(other,chatMsg);
   return true;
 }
 
@@ -1390,7 +1396,7 @@ async function doRegister(fd){
     gender:["male","female"].includes(fd.get("gender"))?fd.get("gender"):"",
     role:first?"admin":"member",status:"active",
     memberNo:"IMC-"+String(db.seq.user).padStart(4,"0"),createdAt:new Date().toISOString()};
-  db.users.push(user); linkGuestIdentityToUser(user); db.sessionUserId=user.id; resetSocialFilters(); save(); relayPresence(true); go("account");
+  db.users.push(user); linkGuestIdentityToUser(user); db.sessionUserId=user.id; resetSocialFilters(); save(); if(typeof chatIdentityRefresh==="function") chatIdentityRefresh(); relayPresence(true); go("account");
   if(user.gender) setColorTheme(user.gender==="female"?"pink":"green");
   toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"مرحبًا بك في النادي — انضممت تلقائيًا وأصبحت عضوًا نشطًا.");
 }
@@ -1407,7 +1413,7 @@ async function doLogin(fd){
   if(!u) return toast("لا يوجد حساب بهذه البيانات في هذا المتصفح.");
   const h=await hashPassword(fd.get("password"),u.salt);
   if(h!==u.passHash) return toast("كلمة المرور غير صحيحة.");
-  db.sessionUserId=u.id; resetSocialFilters(); save(); go("account"); toast(`مرحبًا ${u.name.split(" ")[0]}`);
+  db.sessionUserId=u.id; resetSocialFilters(); save(); if(typeof chatIdentityRefresh==="function") chatIdentityRefresh(); relayPresence(true); go("account"); toast(`مرحبًا ${u.name.split(" ")[0]}`);
 }
 function showCertificate(id){
   const c=db.certificates.find(x=>x.id==id); if(!c) return;
@@ -1684,7 +1690,12 @@ function relayDeviceOfKey(key){
 }
 function publishFriendEvent(action,otherKey){
   if(typeof relayPublish!=="function") return;
-  relayPublish("friend_event",{action,toDevice:relayDeviceOfKey(otherKey),
+  const other=identityByKey(otherKey);
+  relayPublish("friend_event",{action,
+    toDevice:(other&&other.deviceId)||relayDeviceOfKey(otherKey),
+    toIdentity:other?(other.identityKey||""):"",
+    fromIdentity:(typeof myIdentityKey==="function")?myIdentityKey():"",
+    emailRegistered:!!me(),role:me()?me().role:"guest",
     fromName:relayStr(myDisplayName(),60)});
 }
 function sendFriendRequest(other){
@@ -1742,6 +1753,7 @@ function linkGuestIdentityToUser(user){
     if((r.fromKey||idKey(r.from))===gk){ r.fromKey=uk; r.from=uk; }
     if((r.toKey||idKey(r.to))===gk){ r.toKey=uk; r.to=uk; } });
   (db.notifications||[]).forEach(n=>{ if(n.audienceKey===gk){ n.audienceKey=uk; n.userId=user.id; } });
+  (db.messages||[]).forEach(m=>{ if(m.from===gk) m.from=uk; if(m.to===gk) m.to=uk; });
 }
 function personCard(u,mode=""){
   const mutual = friendsOfKey(myKey()).filter(k=>friendsOfKey("u:"+u.id).includes(k)).length;
@@ -1765,7 +1777,7 @@ function personCard(u,mode=""){
 function guestCard(g){
   const key="g:"+g.id, mine=myChatKey()===key;
   const posts=db.memberPosts.filter(p=>p.authorKey===key).length;
-  const ident={kind:"guest",role:g.relayRole||"guest",installed:!!g.installed,lastSeen:g.lastSeen};
+  const ident={kind:"guest",role:g.relayRole||"guest",installed:!!g.installed,lastSeen:g.lastSeen,emailRegistered:!!g.emailRegistered};
   return `<article class="card person-card">
     <button class="person-main" data-nav="profile" data-arg="${esc(key)}">
       <span class="avatar-wrap"><span class="avatar lg${genderClassForKey(key)}" aria-hidden="true">${esc(initials(g.name))}</span>${presenceDot({lastSeen:g.lastSeen})}</span>
@@ -1808,7 +1820,7 @@ function viewPeople(){
     .sort(byRecent);
   const discoverGuests=(db.guests||[]).filter(g=>"g:"+g.id!==myChatKey())
     .filter(g=>!q||normalizeAr(g.name+" "+deviceShortNo(g.id)+" زائر عضو مستخدم النادي "+(g.wilaya||"")+
-      (g.installed?" مثبّت التطبيق":"")+(g.anonymous?" دون حساب":"")).includes(q))
+      (g.installed?" مثبّت التطبيق":"")+(g.anonymous?" دون حساب":"")+(g.emailRegistered?" مسجل بالإيميل عضو":"")).includes(q))
     .sort(byRecent);
   const totalUsers=allIdentities().length;
   const activeNow=allIdentities().filter(x=>isRecentlyActive(x)).length;
@@ -1827,21 +1839,30 @@ function viewPeople(){
     body=myFriends.length?`<div class="grid">${myFriends.map(x=>identityCard(x)).join("")}</div>`
       : `<div class="empty">${icon("users","ic-lg")}<br>${L("لا أصدقاء بعد — اكتشف كل مستخدمي التطبيق وأرسل أول طلب صداقة.","Aucun ami pour le moment.")}</div>`;
   } else {
-    const mutualCount=x=>friendsOfKey(myKey()).filter(k=>friendsOfKey("u:"+x.id).includes(k)).length;
-    const suggestions=q?[]:discover
-      .filter(x=>relationOf("u:"+x.id)==="none")
-      .sort((a,b)=>mutualCount(b)-mutualCount(a)||friendCount(b.id)-friendCount(a.id)||a.name.localeCompare(b.name,"ar"))
-      .slice(0,6);
-    const suggestionIds=new Set(suggestions.map(x=>x.id));
-    const rest=q?discover:discover.filter(x=>!suggestionIds.has(x.id));
+    /* chat-sync-v21: suggestions = every email-registered user discovered
+       via presence + other app users, all with friend-request buttons */
+    const mutualOfKey=k=>friendsOfKey(myKey()).filter(x=>friendsOfKey(k).includes(x)).length;
+    const suggPool=q?[]:[
+      ...discover.map(x=>({key:"u:"+x.id,user:x,guest:null,emailRegistered:true,lastSeen:x.lastSeen})),
+      ...discoverGuests.map(g=>({key:"g:"+g.id,user:null,guest:g,
+        emailRegistered:!!g.emailRegistered||["member","admin"].includes(g.relayRole),lastSeen:g.lastSeen}))]
+      .filter(x=>relationOf(x.key)==="none"&&!isBlockedBetween(myKey(),x.key));
+    const suggestions=suggPool
+      .sort((a,b)=>(b.emailRegistered-a.emailRegistered)||mutualOfKey(b.key)-mutualOfKey(a.key)
+        ||(new Date(b.lastSeen||0)-new Date(a.lastSeen||0))
+        ||String(a.user?a.user.name:a.guest.name).localeCompare(String(b.user?b.user.name:b.guest.name),"ar"))
+      .slice(0,8);
+    const suggestionKeys=new Set(suggestions.map(x=>x.key));
+    const rest=q?discover:discover.filter(x=>!suggestionKeys.has("u:"+x.id));
+    const restGuests=q?discoverGuests:discoverGuests.filter(g=>!suggestionKeys.has("g:"+g.id));
     body=`<p class="tag gold" style="margin-bottom:12px">${icon("userPlus","ic-sm")} ${L("يمكنك إرسال طلب صداقة لكل مستخدم في التطبيق — مسجلًا أو زائرًا أو دون حساب — وتصلك الطلبات في الإشعارات.","Vous pouvez envoyer une demande d'ami à tout utilisateur.")}</p>
       <div class="search-box">${icon("search")}
         <input id="peopleSearch" type="search" autocomplete="off" value="${esc(peopleQuery)}"
           placeholder="${L("ابحث عن أي مستخدم بالاسم أو الرقم أو الولاية…","Rechercher tout utilisateur…")}" aria-label="${esc(t("search"))}"></div>
       ${suggestions.length?`<h3 class="search-group">${icon("sparkles","ic-sm")} ${esc(t("suggestions"))}</h3>
-        <div class="grid">${suggestions.map(x=>personCard(x)).join("")}</div>`:""}
-      ${(rest.length+discoverGuests.length)?`<h3 class="search-group">${icon("users","ic-sm")} ${L("كل مستخدمي التطبيق","Tous les utilisateurs de l'application")} (${discover.length+discoverGuests.length})</h3>
-        <div class="grid">${rest.map(x=>personCard(x)).join("")}${discoverGuests.map(g=>guestCard(g)).join("")}</div>`
+        <div class="grid">${suggestions.map(x=>x.user?personCard(x.user):guestCard(x.guest)).join("")}</div>`:""}
+      ${(rest.length+restGuests.length)?`<h3 class="search-group">${icon("users","ic-sm")} ${L("كل مستخدمي التطبيق","Tous les utilisateurs de l'application")} (${discover.length+discoverGuests.length})</h3>
+        <div class="grid">${rest.map(x=>personCard(x)).join("")}${restGuests.map(g=>guestCard(g)).join("")}</div>`
         :`<div class="empty">${icon("users","ic-lg")}<br>${allIdentities().length<=1
           ?L("لا أشخاص آخرون بعد في هذه النسخة — شارك رابط التطبيق لدعوة الأعضاء.","Aucune autre personne pour le moment — partagez le lien de l'application.")
           :L("لا شخص مطابق لبحثك.","Aucune personne correspondante.")}</div>`}`;
@@ -3303,8 +3324,8 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
-/* ---------- posts-sync-fix-v20 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
-const APP_VERSION="imc-v20";
+/* ---------- chat-sync-v21 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
+const APP_VERSION="imc-v21";
 let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
@@ -3399,7 +3420,7 @@ function serverStatusText(){
       ? " • "+L("آخر مزامنة","Dernière synchro")+" "+new Date(relayLastSync).toLocaleTimeString("ar-DZ",{hour:"2-digit",minute:"2-digit"}) : "";
     return (relayOnline===false
       ? L("المزامنة التلقائية غير متصلة مؤقتًا — ستعيد المحاولة تلقائيًا","Synchronisation hors ligne — nouvel essai automatique")
-      : L("مزامنة تلقائية مفعّلة — المنشورات والأعضاء يظهرون للجميع","Synchronisation automatique activée"))+last; }
+      : L("مزامنة تلقائية مفعّلة — المنشورات والأعضاء والمحادثات المشفرة بين الجميع","Synchronisation automatique activée"))+last; }
   return serverOnline===false ? L("تعذّر الاتصال بالخادم المركزي — يعمل محليًا مؤقتًا","Serveur injoignable")
     : L("متصل بالخادم المركزي — البيانات مشتركة بين الجميع","Connecté au serveur central");
 }
@@ -3475,7 +3496,7 @@ function serverCard(){
       <div class="row"><button class="btn btn-gold">${L("حفظ والاتصال","Enregistrer et connecter")}</button>
       ${serverMode()?`<button type="button" class="btn btn-ghost" data-action="server-disconnect">${L("فصل الخادم والعودة للوضع المحلي","Déconnecter")}</button>`
         :`<button type="button" class="btn btn-ghost" data-action="relay-resync">${L("إعادة المزامنة الآن","Resynchroniser")}</button>`}</div>
-      <p class="meta">${L("الصق رابط الخادم بعد نشره (انظر docs/DEPLOY_AR.md في GitHub). عند الاتصال تصبح الحسابات والمنشورات والرسائل وطلبات الصداقة مشتركة بين كل الهواتف. اتركه فارغًا للمزامنة التلقائية المؤقتة عبر قناة عامة للمنشورات والأعضاء فقط؛ الرسائل الخاصة تبقى محلية حتى نشر الخادم المركزي.","Collez l'URL du serveur déployé pour partager les données entre tous les téléphones.")}</p>
+      <p class="meta">${L("الصق رابط الخادم بعد نشره (انظر docs/DEPLOY_AR.md في GitHub). عند الاتصال تصبح الحسابات والمنشورات والرسائل وطلبات الصداقة مشتركة بين كل الهواتف. اتركه فارغًا للمزامنة التلقائية عبر قنوات عامة: المنشورات والأعضاء وطلبات الصداقة والمحادثات الخاصة المشفرة بين كل المستخدمين تعمل تلقائيًا.","Collez l'URL du serveur déployé pour partager les données entre tous les téléphones.")}</p>
     </form></section>`;
 }
 function startServerSync(){
@@ -3492,12 +3513,14 @@ function startServerSync(){
    reactions/member presence sync automatically between every user through
    an obscure public ntfy topic. Payloads are AES-GCM encrypted with a key
    derived from a passphrase in this file: that is obfuscation against
-   casual reading, NOT real security. NEVER send private messages,
-   passwords, emails or phone numbers through the relay. When a central
+   casual reading, NOT real security. Private chat (chat-sync-v21) adds a
+   second, real layer: ECDH P-256 per device, so only the addressed
+   recipient can read a message. Never send passwords, raw emails or phone
+   numbers through the relay (email identity = SHA-256 hash only). When a central
    server URL is configured it takes precedence and the relay is off. */
 const RELAY_TOPIC="imc-impact-makers-club-x7k9q2m4z8p1";
 const RELAY_PASS="imc-relay-2026-impact-makers-ain-el-hadjel";
-/* posts-sync-fix-v20: THREE relays. ntfy.sh alone was unreachable for some
+/* chat-sync-v21: THREE relays. ntfy.sh alone was unreachable for some
    users (blocked/filtered), so posts never crossed devices. Now publish to
    every relay and poll/subscribe all of them; dedupe by eventId. */
 const RELAY_HTTP=["https://ntfy.envs.net","https://ntfy.sh"];
@@ -3533,6 +3556,169 @@ async function relayDecrypt(s){
   return JSON.parse(new TextDecoder().decode(pt));
 }
 const relayStr=(v,n)=>String(v??"").slice(0,n);
+/* ---------- chat-sync-v21: encrypted private chat between ALL users ----------
+   Every device has an ECDH P-256 keypair; the public key rides in presence.
+   A message is AES-GCM encrypted with the ECDH shared secret, so only the
+   addressed recipient device/account can read it — other relay readers see
+   ciphertext. Email-registered users are addressed by SHA-256(email) so the
+   same account is reachable from any phone without exposing the email. */
+const CHAT_PRIV_KEY="imc_chat_priv_jwk", CHAT_PUB_KEY="imc_chat_pub_jwk",
+      EMAIL_HASH_KEY="imc_email_hash", CHAT_PENDING_KEY="imc_chat_pending";
+let chatKeyPairP=null, myEmailHash="";
+try{ myEmailHash=localStorage.getItem(EMAIL_HASH_KEY)||""; }catch(e){}
+async function sha256Hex(text){
+  const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function chatIdentityRefresh(){
+  const u=me();
+  if(u&&u.email&&relayCryptoOk()){
+    try{ myEmailHash=await sha256Hex(String(u.email).trim().toLowerCase());
+      localStorage.setItem(EMAIL_HASH_KEY,myEmailHash); }catch(e){}
+  } else if(!u){ myEmailHash=""; try{ localStorage.removeItem(EMAIL_HASH_KEY); }catch(e){} }
+  await chatKeyPair().catch(()=>null);
+  relayPresenceAt=0; relayPresence(true); flushPendingChat();
+  return myIdentityKey();
+}
+const myIdentityKey=()=>{ const u=me();
+  return (u&&myEmailHash)?("e:"+myEmailHash):("d:"+relayDevice()); };
+const myAddressKeys=()=>{ const ks=["d:"+relayDevice()]; const ik=myIdentityKey();
+  if(!ks.includes(ik)) ks.push(ik); return ks; };
+const addressedToMe=d=>!!d&&(myAddressKeys().includes(d.toIdentity)
+  ||d.toDevice===relayDevice());
+function chatKeyPair(){
+  if(chatKeyPairP) return chatKeyPairP;
+  chatKeyPairP=(async()=>{
+    if(!relayCryptoOk()) return null;
+    try{
+      const privJwk=JSON.parse(localStorage.getItem(CHAT_PRIV_KEY)||"null");
+      const pubJwk=JSON.parse(localStorage.getItem(CHAT_PUB_KEY)||"null");
+      if(privJwk&&pubJwk){
+        const privateKey=await crypto.subtle.importKey("jwk",privJwk,
+          {name:"ECDH",namedCurve:"P-256"},true,["deriveKey","deriveBits"]);
+        const publicKey=await crypto.subtle.importKey("jwk",pubJwk,
+          {name:"ECDH",namedCurve:"P-256"},true,[]);
+        return {privateKey,publicKey,publicJwk:pubJwk};
+      }
+    }catch(e){}
+    const kp=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,
+      ["deriveKey","deriveBits"]);
+    const privJwk=await crypto.subtle.exportKey("jwk",kp.privateKey);
+    const pubJwk=await crypto.subtle.exportKey("jwk",kp.publicKey);
+    try{ localStorage.setItem(CHAT_PRIV_KEY,JSON.stringify(privJwk));
+      localStorage.setItem(CHAT_PUB_KEY,JSON.stringify(pubJwk)); }catch(e){}
+    return {privateKey:kp.privateKey,publicKey:kp.publicKey,publicJwk:pubJwk};
+  })();
+  return chatKeyPairP;
+}
+const slimPubJwk=j=>j?{kty:j.kty,crv:j.crv,x:j.x,y:j.y}:null;
+async function myPublicJwk(){ const kp=await chatKeyPair().catch(()=>null);
+  return kp?slimPubJwk(kp.publicJwk):null; }
+async function chatSharedKey(theirPubJwk){
+  const kp=await chatKeyPair(); if(!kp||!theirPubJwk) throw new Error("no-key");
+  const pub=await crypto.subtle.importKey("jwk",theirPubJwk,
+    {name:"ECDH",namedCurve:"P-256"},false,[]);
+  return crypto.subtle.deriveKey({name:"ECDH",public:pub},kp.privateKey,
+    {name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+}
+async function chatEncryptFor(theirPubJwk,text){
+  const key=await chatSharedKey(theirPubJwk);
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,
+    new TextEncoder().encode(text));
+  return {iv:b64enc(iv),cipher:b64enc(ct)};
+}
+async function chatDecryptFrom(senderPubJwk,ivB64,cipherB64){
+  const key=await chatSharedKey(senderPubJwk);
+  const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64dec(ivB64)},key,b64dec(cipherB64));
+  return new TextDecoder().decode(pt);
+}
+const recipientAddress=other=>({
+  toIdentity:other.identityKey||(other.deviceId?("d:"+other.deviceId)
+    :(relayDeviceOfKey(other.key)?("d:"+relayDeviceOfKey(other.key)):"")),
+  toDevice:other.deviceId||relayDeviceOfKey(other.key)||""});
+function pendingChat(){ try{ return JSON.parse(localStorage.getItem(CHAT_PENDING_KEY)||"[]"); }catch(e){ return []; } }
+function savePendingChat(list){ try{ localStorage.setItem(CHAT_PENDING_KEY,
+  JSON.stringify(list.slice(-50))); }catch(e){} }
+let presenceRequestAt=0;
+function requestPresence(other){
+  const now=Date.now(); if(now-presenceRequestAt<20000) return; presenceRequestAt=now;
+  relayPublish("presence_request",{...recipientAddress(other),fromName:relayStr(myDisplayName(),60)});
+}
+async function relayPublishChat(other,msg){
+  if(!relayEnabled()||!other||!msg) return false;
+  if(!String(other.key).startsWith("g:relay_")&&!other.identityKey&&!other.deviceId) return false;
+  if(isBlockedBetween(myKey(),other.key)) return false;
+  const pub=other.publicKey||null;
+  if(!pub||!relayCryptoOk()){
+    /* never send plaintext: queue until recipient presence brings their key */
+    msg.pendingSync=true; save();
+    const q=pendingChat().filter(x=>x.msgId!==msg.relayId);
+    q.push({otherKey:other.key,msgId:msg.relayId,text:msg.text,at:msg.at});
+    savePendingChat(q); requestPresence(other);
+    toast(L("ستُرسل رسالتك تلقائيًا عند ظهور الطرف الآخر في التطبيق.",
+            "Message envoyé dès que la personne ouvrira l'application."));
+    renderNav(); return false;
+  }
+  try{
+    const enc=await chatEncryptFor(pub,msg.text);
+    relayPublish("chat_message",{...recipientAddress(other),
+      fromIdentity:myIdentityKey(),fromName:relayStr(myDisplayName(),60),
+      emailRegistered:!!me(),role:me()?me().role:"guest",
+      senderPublicKey:await myPublicJwk(),msgId:msg.relayId,at:msg.at,...enc});
+    msg.pendingSync=false; save(); return true;
+  }catch(e){ msg.pendingSync=true; save(); return false; }
+}
+async function flushPendingChat(){
+  const q=pendingChat(); if(!q.length||!relayEnabled()) return;
+  const rest=[];
+  for(const item of q){
+    const other=identityByKey(item.otherKey);
+    const msg=(db.messages||[]).find(m=>m.relayId===item.msgId);
+    if(!other||!msg) continue;
+    if(other.publicKey){ const ok=await relayPublishChat(other,msg); if(!ok) rest.push(item); }
+    else rest.push(item);
+  }
+  savePendingChat(rest);
+}
+function relayPublishChatRead(other,msgIds){
+  if(!relayEnabled()||!other||!msgIds.length) return;
+  relayPublish("chat_read",{...recipientAddress(other),
+    fromIdentity:myIdentityKey(),fromName:relayStr(myDisplayName(),60),
+    msgIds:msgIds.slice(0,50)});
+}
+async function relayMergeChat(ev){
+  const d=ev.data||{};
+  if(ev.deviceId===relayDevice()||!addressedToMe(d)||!d.msgId) return false;
+  if((db.messages||[]).some(m=>m.relayId===d.msgId)) return false;
+  relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.fromName,
+    role:d.role||"guest",lastSeen:ev.at,identityKey:d.fromIdentity,
+    emailRegistered:!!d.emailRegistered,publicKey:d.senderPublicKey}});
+  const sender=guestRecordFor(ev.deviceId,d.fromIdentity);
+  const senderKey=sender?("g:"+sender.id):("g:relay_"+String(ev.deviceId).replace(/[^A-Za-z0-9_-]/g,"").slice(0,40));
+  if(isBlockedBetween(myKey(),senderKey)) return false;
+  let text;
+  try{ text=await chatDecryptFrom(d.senderPublicKey,d.iv,d.cipher); }
+  catch(e){ return false; /* not readable by me: wrong recipient / bad key */ }
+  text=relayStr(text,1000); if(!text) return false;
+  const inThread=route==="chat"&&routeArg===senderKey;
+  db.messages.push({id:++db.seq.message,relayId:d.msgId,from:senderKey,to:myKey(),
+    text,at:d.at||ev.at,read:inThread});
+  save();
+  notifyKey(myKey(),L(`رسالة جديدة من ${relayStr(d.fromName,60)||"مستخدم النادي"}`,
+      `Nouveau message de ${relayStr(d.fromName,60)||"un utilisateur"}`),
+    text.slice(0,140),{chatFrom:senderKey,dedupeKey:"chat:"+d.msgId});
+  renderNav();
+  const ae=document.activeElement;
+  const typing=ae&&["INPUT","TEXTAREA","SELECT"].includes(ae.tagName)&&ae.value;
+  if(!typing) render();
+  return true;
+}
+function guestRecordFor(deviceId,identityKey){
+  return (db.guests||[]).find(g=>(identityKey&&g.identityKey===identityKey)
+    ||g.deviceId===deviceId||g.id==="relay_"+String(deviceId||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,40))||null;
+}
+
 function relaySaveOutbox(){ try{ localStorage.setItem("imc_relay_outbox",
   JSON.stringify(relayQueue.slice(-60))); }catch(e){} }
 function relayPublish(type,data){
@@ -3600,13 +3786,15 @@ function relayMqttConnect(){
   ws.onclose=retry; ws.onerror=()=>{ try{ ws.close(); }catch(e){} };
   setInterval(()=>{ if(ws.readyState===1){ try{ ws.send(new Uint8Array([0xc0,0])); }catch(e){} } },45000);
 }
-function relayPresence(force){
+async function relayPresence(force){
   if(!relayEnabled()) return;
   const now=Date.now(); if(!force&&now-relayPresenceAt<150*1000) return;
   relayPresenceAt=now; const u=me();
   const named=!!u||savedGuestName().length>=2;
+  if(u&&u.email&&!myEmailHash) await chatIdentityRefresh().catch(()=>{});
   relayPublish("member_presence",{name:relayStr(relayName(),60),
-    role:u?u.role:"guest",
+    role:u?u.role:"guest",emailRegistered:!!u,identityKey:myIdentityKey(),
+    publicKey:await myPublicJwk().catch(()=>null),
     gender:u?(u.gender||""):(storedColorTheme()==="pink"?"female":storedColorTheme()==="green"?"male":""),
     wilaya:u?relayStr(u.wilaya||"",60):"",
     installed:isInstalledApp(),anonymous:!named,
@@ -3644,14 +3832,25 @@ function relayUpsertMember(ev){
   let name=relayStr(d.name,60).trim();
   if(name.length<2) name=anonDisplayName(ev.deviceId);
   if(ev.deviceId===relayDevice()) return false;
+  if(d.identityKey&&myAddressKeys().includes(d.identityKey)) return false; /* me on another phone */
   const gid="relay_"+String(ev.deviceId).replace(/[^A-Za-z0-9_-]/g,"").slice(0,40);
-  let g=(db.guests||[]).find(x=>x.id===gid);
+  let g=guestRecordFor(ev.deviceId,d.identityKey);
+  const emailReg=!!d.emailRegistered||["member","admin"].includes(d.role);
   if(!g){ g={id:gid,name,createdAt:ev.at,lastSeen:d.lastSeen||ev.at,
     relayRole:d.role||"guest",gender:d.gender||"",wilaya:d.wilaya||"",
-    installed:!!d.installed,anonymous:!!d.anonymous}; db.guests.push(g); return true; }
-  /* same device identity: anonymous name upgrades to real name on register */
+    installed:!!d.installed,anonymous:!!d.anonymous,deviceId:ev.deviceId,
+    identityKey:d.identityKey||"",emailRegistered:emailReg,publicKey:d.publicKey||null};
+    db.guests.push(g);
+    if(g.publicKey) setTimeout(flushPendingChat,300);
+    return true; }
+  /* same identity (device or email account): name/keys upgrade in place */
   g.name=name; g.lastSeen=d.lastSeen||ev.at; g.relayRole=d.role||g.relayRole;
   g.gender=d.gender||g.gender; g.wilaya=d.wilaya||g.wilaya;
+  g.deviceId=ev.deviceId||g.deviceId;
+  if(d.identityKey) g.identityKey=d.identityKey;
+  if(emailReg) g.emailRegistered=true;
+  if(d.publicKey&&JSON.stringify(d.publicKey)!==JSON.stringify(g.publicKey)){
+    g.publicKey=d.publicKey; setTimeout(flushPendingChat,300); }
   if(d.installed) g.installed=true;
   g.anonymous=!!d.anonymous; return true;
 }
@@ -3725,11 +3924,27 @@ function relayMerge(ev){
       normalizeReactions(item); changed=true;
     }
   }
+  else if(ev.type==="chat_message"){
+    if(addressedToMe(d)&&ev.deviceId!==relayDevice()){
+      relayMergeChat(ev); changed=true; /* async decrypt inserts + renders */
+    }
+  }
+  else if(ev.type==="chat_read"){
+    if(addressedToMe(d)&&ev.deviceId!==relayDevice()&&Array.isArray(d.msgIds)){
+      (db.messages||[]).forEach(m=>{ if(d.msgIds.includes(m.relayId)&&m.from===myKey()){
+        m.readByRecipient=true; changed=true; } });
+    }
+  }
+  else if(ev.type==="presence_request"){
+    if(addressedToMe(d)&&ev.deviceId!==relayDevice()){ relayPresenceAt=0; relayPresence(true); }
+  }
   else if(ev.type==="friend_event"){
     /* only the addressed device applies it; others ignore */
-    if(d.toDevice&&d.toDevice===relayDevice()&&ev.deviceId!==relayDevice()){
-      relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.fromName,lastSeen:ev.at}});
-      const otherKey=authorKey, mine=myKey();
+    if(addressedToMe(d)&&ev.deviceId!==relayDevice()){
+      relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.fromName,lastSeen:ev.at,
+        identityKey:d.fromIdentity,emailRegistered:!!d.emailRegistered,role:d.role||"guest"}});
+      const senderRec=guestRecordFor(ev.deviceId,d.fromIdentity);
+      const otherKey=senderRec?("g:"+senderRec.id):authorKey, mine=myKey();
       const existing=friendReq(mine,otherKey);
       if(d.action==="request"){
         if(!existing&&!isBlockedBetween(mine,otherKey)){
@@ -3815,8 +4030,9 @@ async function relayResyncNow(){
 function startRelaySync(){
   if(!relayEnabled()) return;
   relayMqttConnect();
+  chatIdentityRefresh().catch(()=>{});
   relayPresence(true);
-  relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); });
+  relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); flushPendingChat(); });
   setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); } },15000);
   window.addEventListener("focus",()=>{ relayPoll(); relayPresence(false); relayFlush(); });
   window.addEventListener("online",()=>{ relayMqttConnect(); relayPoll(); relayFlush(); });
@@ -3824,6 +4040,11 @@ function startRelaySync(){
 }
 window.__imcRelay={merge:relayMerge,encrypt:relayEncrypt,decrypt:relayDecrypt,anonName:anonDisplayName,installed:isInstalledApp,myName:myDisplayName,
   publish:relayPublish,presence:relayPresence,topic:RELAY_TOPIC,poll:relayPoll,flush:relayFlush,resync:relayResyncNow,queue:()=>relayQueue,online:()=>relayOnline};
+window.__imcChat={keyPair:chatKeyPair,myPublicJwk,identityRefresh:chatIdentityRefresh,
+  myIdentityKey,addressedToMe,encryptFor:chatEncryptFor,decryptFrom:chatDecryptFrom,
+  publishChat:relayPublishChat,mergeChat:relayMergeChat,flushPending:flushPendingChat,
+  pending:pendingChat,send:sendChatMessage,viewPeople,viewMessages,viewChatThread,
+  identities:allIdentities,db:()=>db,save};
 window.__imcSocial={myKey,relationOf,friendButtons,sendFriendRequest,acceptFriendRequest,
   pendingIncomingCount,unreadNotifCount,notifyInteraction,friendsOfKey,viewPeople,viewNotifications,searchAll,go,relationOf};
 
