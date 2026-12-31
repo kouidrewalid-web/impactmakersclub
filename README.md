@@ -7,8 +7,10 @@
 ## 🔗 الروابط
 
 - **رابط التطبيق (نسخة Muse):** [افتح تطبيق نادي صُنّاع الأثر](https://muse.ai/s/ndy-sunw-l-thr-rm7a3xwxq0xrbn/eVh45beOlZ_EZw8Kxg8F9khXCjjbLGF4TEhf2--wI8I)
-- **مستودع المشروع على GitHub:** https://github.com/kouidrewalid-web/-
-- **النسخة المستقلة في هذا المستودع:** ملفات `index.html` و`styles.css` و`app.js` و`logo.js` في جذر المستودع، جاهزة للنشر على GitHub Pages.
+- **مستودع المشروع على GitHub:** https://github.com/kouidrewalid-web/impactmakersclub
+- **رابط الدخول المباشر المؤقت للنسخة المستقلة:** https://raw.githack.com/kouidrewalid-web/impactmakersclub/main/index.html
+- **رابط GitHub Pages المتوقع (بعد تفعيل Pages):** https://kouidrewalid-web.github.io/impactmakersclub/ — التفعيل ما زال معلّقًا، الرابط غير منشور بعد.
+- **النسخة المستقلة في هذا المستودع:** ملفات `index.html` و`styles.css` و`app.js` و`logo.js` و`manifest.webmanifest` و`sw.js` و`icon.svg` و`icon-maskable.svg` في جذر المستودع، جاهزة للنشر على GitHub Pages وقابلة للتثبيت كتطبيق (PWA).
 
 ## النسخة المستقلة (هذا المستودع)
 
@@ -32,8 +34,16 @@ python3 -m http.server 8000
 2. في **Build and deployment** اختر **Deploy from a branch**.
 3. اختر الفرع **main** والمجلد **/ (root)** ثم **Save**.
 4. بعد دقيقة تقريبًا يصبح التطبيق متاحًا على الرابط المتوقع:
-   **https://kouidrewalid-web.github.io/-/**
-   (سيتغير الرابط تلقائيًا إذا أُعيدت تسمية المستودع إلى `impact-makers-club`.)
+   **https://kouidrewalid-web.github.io/impactmakersclub/**
+   (تفعيل Pages ما زال معلّقًا حتى الآن؛ حتى يتم، يمكن فتح النسخة المستقلة من رابط الدخول المباشر المؤقت أعلاه.)
+
+### 📲 تثبيت التطبيق على الهاتف (PWA)
+
+النسخة المستقلة تطبيق ويب تقدّمي (PWA): `manifest.webmanifest` بالأيقونات والهوية، و`sw.js` لحفظ هيكل التطبيق والعمل دون اتصال، وزر **«تثبيت التطبيق»** في الشريط العلوي يظهر عندما يتيح المتصفح التثبيت.
+
+- **أندرويد (Chrome):** افتح رابط التطبيق (GitHub Pages بعد تفعيله)، ثم اضغط زر **«تثبيت التطبيق»** داخل التطبيق أو قائمة Chrome ← **تثبيت التطبيق / إضافة إلى الشاشة الرئيسية**، ثم أكّد **تثبيت**. ستظهر أيقونة النادي على الشاشة الرئيسية ويفتح التطبيق بملء الشاشة.
+- **آيفون/آيباد (Safari):** افتح رابط التطبيق، اضغط زر **المشاركة** ⬆️، اختر **«إضافة إلى الشاشة الرئيسية»**، ثم **إضافة**. زر «تثبيت التطبيق» داخل التطبيق يعرض هذه الخطوات أيضًا.
+- ملاحظة: نافذة التثبيت في Chrome تتطلب أصل HTTPS (مثل GitHub Pages بعد تفعيله)؛ على رابط githack المؤقت قد لا يظهر زر التثبيت أو لا يُسجَّل الـservice worker بحسب قيود ذلك المضيف.
 
 ### ⚠️ حدود النسخة المستقلة الحالية — اقرأ قبل الاستخدام الرسمي
 

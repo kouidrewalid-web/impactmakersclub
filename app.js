@@ -17,14 +17,14 @@ const I18N = {
     stats:"إحصائيات الأثر",latestNews:"آخر الأخبار والإعلانات",upcoming:"الأنشطة القادمة",
     members:"الأعضاء",initiativesDone:"مبادرات منجزة",beneficiaries:"المستفيدون",volHours:"ساعات التطوع",
     courses:"الدورات والورشات",certificates:"الشهادات",register:"التسجيل في النشاط",seatsLeft:"مقاعد متاحة",
-    joinTeam:"الانضمام لفريق العمل",propose:"اقتراح مبادرة",all:"الكل",readMore:"اقرأ المزيد"},
+    joinTeam:"الانضمام لفريق العمل",propose:"اقتراح مبادرة",all:"الكل",readMore:"اقرأ المزيد",install:"تثبيت التطبيق"},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
     initiatives:"Initiatives",gallery:"Galerie",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
     upcoming:"Activités à venir",members:"Membres",initiativesDone:"Initiatives réalisées",
     beneficiaries:"Bénéficiaires",volHours:"Heures de bénévolat",courses:"Formations et ateliers",
     certificates:"Certificats",register:"S'inscrire",seatsLeft:"places restantes",
-    joinTeam:"Rejoindre l'équipe",propose:"Proposer une initiative",all:"Tout",readMore:"Lire la suite"}
+    joinTeam:"Rejoindre l'équipe",propose:"Proposer une initiative",all:"Tout",readMore:"Lire la suite",install:"Installer l'app"}
 };
 let lang = localStorage.getItem(LANG_KEY) || "ar";
 const t = k => (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k;
@@ -130,6 +130,7 @@ function renderNav(){
   document.getElementById("bottomnav").innerHTML = items.map(([r,ic])=>
     `<button data-nav="${r}" class="${route===r?"active":""}"><span class="ic">${ic}</span>${esc(t(r))}</button>`).join("");
   document.querySelector("[data-i18n=club]").textContent = t("club");
+  document.querySelector("[data-i18n=install]").textContent = t("install");
   document.getElementById("langBtn").textContent = lang==="ar" ? "FR" : "عربي";
   const u=me();
   document.getElementById("authBtn").textContent = u ? u.name.split(" ")[0] : t("login");
@@ -152,7 +153,7 @@ function footerHtml(){
   const add=(url,label)=>{ if(url) links.push(`<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`); };
   add(s.facebook,"Facebook"); add(s.instagram,"Instagram"); add(s.youtube,"YouTube"); add(s.tiktok,"TikTok");
   if(s.whatsapp) links.push(`<a href="https://wa.me/${esc(s.whatsapp.replace(/[^\d]/g,""))}" target="_blank" rel="noopener">WhatsApp</a>`);
-  add("https://github.com/kouidrewalid-web/-","GitHub");
+  add("https://github.com/kouidrewalid-web/impactmakersclub","GitHub");
   return `<footer class="site pattern"><strong>${esc(t("club"))}</strong> — Impact Makers Club<br>
     نصنع اليوم... لنترك أثرًا يدوم<br>${links.join("")}
     ${s.email?`<div dir="ltr">${esc(s.email)}</div>`:""}${s.phone?`<div dir="ltr">${esc(s.phone)}</div>`:""}
@@ -784,15 +785,65 @@ document.addEventListener("submit", async e=>{
 document.getElementById("langBtn").addEventListener("click",()=>{
   lang = lang==="ar" ? "fr" : "ar";
   localStorage.setItem(LANG_KEY,lang);
-  applyLang(); render();
+  applyLang(); render(); refreshInstallBtn();
 });
 function applyLang(){
   document.documentElement.lang = lang;
   document.documentElement.dir = lang==="ar" ? "rtl" : "ltr";
 }
+/* ---------- PWA install ---------- */
+let deferredInstallPrompt = null;
+const isStandaloneApp = () =>
+  window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+const isIosDevice = () =>
+  /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function refreshInstallBtn(){
+  const btn = document.getElementById("installBtn");
+  if(!btn) return;
+  // Show when Chrome offers installation, or on iOS where install is manual.
+  btn.classList.toggle("hidden", isStandaloneApp() || (!deferredInstallPrompt && !isIosDevice()));
+}
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  refreshInstallBtn();
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  refreshInstallBtn();
+  toast(lang==="fr" ? "Application installée ✅" : "تم تثبيت التطبيق ✅");
+});
+document.getElementById("installBtn").addEventListener("click", async () => {
+  if(deferredInstallPrompt){
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+    if(choice && choice.outcome === "accepted") deferredInstallPrompt = null;
+    refreshInstallBtn();
+    return;
+  }
+  // iOS Safari has no install prompt: explain the manual steps.
+  openModal(lang==="fr"
+    ? `<h3>📲 Installer l'application</h3>
+       <p>Sur iPhone/iPad avec Safari :</p>
+       <ol><li>Appuyez sur le bouton <strong>Partager</strong> ⬆️ en bas de l'écran.</li>
+       <li>Choisissez <strong>« Sur l'écran d'accueil »</strong>.</li>
+       <li>Appuyez sur <strong>Ajouter</strong> — l'icône du club apparaîtra sur votre écran d'accueil.</li></ol>`
+    : `<h3>📲 تثبيت التطبيق</h3>
+       <p>على آيفون/آيباد عبر متصفح Safari:</p>
+       <ol><li>اضغط زر <strong>المشاركة</strong> ⬆️ أسفل الشاشة.</li>
+       <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
+       <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
+});
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(err => console.warn("SW registration failed", err));
+  });
+}
+
 /* ---------- Init ---------- */
 document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
 document.getElementById("favicon").href=window.IMC_LOGO;
-applyLang(); render();
+applyLang(); render(); refreshInstallBtn();
 setTimeout(()=>document.getElementById("splash").classList.add("done"),1600);
 document.getElementById("splash").addEventListener("click",e=>e.currentTarget.classList.add("done"));

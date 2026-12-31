@@ -6,7 +6,13 @@
 <meta name="theme-color" content="#064e2b">
 <meta name="description" content="نادي صُنّاع الأثر – Impact Makers Club | نادٍ شبابي جزائري للمبادرات التطوعية والأنشطة الثقافية والتوعوية والتكوينية">
 <title>نادي صُنّاع الأثر – Impact Makers Club</title>
-<link rel="icon" id="favicon" href="">
+<link rel="icon" id="favicon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="صُنّاع الأثر">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -23,6 +29,7 @@
     <span class="brand-text"><strong data-i18n="club">نادي صُنّاع الأثر</strong><small>Impact Makers Club</small></span>
   </button>
   <div class="top-actions">
+    <button id="installBtn" class="btn btn-gold btn-sm hidden" type="button">📲 <span data-i18n="install">تثبيت التطبيق</span></button>
     <button id="langBtn" class="icon-btn" title="Français">FR</button>
     <button id="bellBtn" class="icon-btn" data-nav="notifications" aria-label="الإشعارات">🔔<span id="bellBadge" class="badge hidden">0</span></button>
     <button id="authBtn" class="btn btn-gold btn-sm" data-nav="account">دخول</button>
