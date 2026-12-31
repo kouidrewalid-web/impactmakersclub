@@ -1,5 +1,8 @@
 "use strict";
-/* naqel-style-v10: Naqel-Cargo-style home (curved dotted header, hero banner,
+/* salat-reminder-v11: blessings-on-the-Prophet reminder alarm (interval, chime,
+   vibration, snooze/stop-today, counters, optional browser notification) +
+   developer credit bar at the very top of the app.
+   naqel-style-v10: Naqel-Cargo-style home (curved dotted header, hero banner,
    two big action cards, 3 stat cards, services grid, latest, floating chat).
    facebook-social-v9: Facebook-like social bar, stories, reactions (like/love/support),
    people-you-may-know suggestions, big friend-request cards, presence (lastSeen).
@@ -141,6 +144,7 @@ function seed(){
     friendRequests:[],
     blocks:[],
     tasbih:{},
+    salat:{},
     activities:[
       {id:1,title:"اللقاء التعريفي الافتتاحي لنادي صُنّاع الأثر",category:"meeting",
        startsAt:"2027-01-09T10:00",endsAt:"2027-01-09T12:00",deadline:"2027-01-08T20:00",
@@ -190,6 +194,7 @@ if(!Array.isArray(db.guests)) db.guests=[];
 if(!Array.isArray(db.friendRequests)) db.friendRequests=[];
 if(!Array.isArray(db.blocks)) db.blocks=[];
 if(!db.tasbih||typeof db.tasbih!=="object"||Array.isArray(db.tasbih)) db.tasbih={};
+if(!db.salat||typeof db.salat!=="object"||Array.isArray(db.salat)) db.salat={}; /* salat-reminder-v11 */
 db.seq=db.seq||{};
 db.seq.friendRequest=db.seq.friendRequest||db.friendRequests.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.memberPosts.forEach(p=>{ if(!p.authorKey) p.authorKey=p.authorId?("u:"+p.authorId):null;
@@ -395,7 +400,7 @@ function footerHtml(){
   add("https://github.com/kouidrewalid-web/impactmakersclub","GitHub");
   return `<footer class="site pattern"><strong>${esc(t("club"))}</strong> — Impact Makers Club<br>
     نصنع اليوم... لنترك أثرًا يدوم<br>
-    <span class="dev-credit">${lang==="fr"?"Développeur : Kouidri Walid":"المطوّر: قويدري وليد"}</span><br>${links.join("")}
+    <span class="dev-credit">${lang==="fr"?"Développé par kouidri walid":"تم تطويره من قبل kouidri walid"}</span><br>${links.join("")}
     ${s.email?`<div dir="ltr">${esc(s.email)}</div>`:""}${s.phone?`<div dir="ltr">${esc(s.phone)}</div>`:""}
     ${s.address?`<div>${esc(s.address)}</div>`:""}</footer>`;
 }
@@ -559,6 +564,7 @@ function servicesGrid(){
   const items=[
     ["wall","news",t("wall"),"gold",0],["people","users",t("people"),"green",pending],
     ["messages","chat",lang==="fr"?"Messages":"الرسائل","teal",unread],["tasbih","beads",t("tasbih"),"violet",0],
+    ["tasbih","bell",lang==="fr"?"Rappel salat":"تذكير الصلاة على النبي","amber",0],
     ["activities","calendar",t("activities"),"blue",0],["initiatives","sprout",t("initiatives"),"green",0],
     ["news","news",t("news"),"amber",0],["gallery","image",t("gallery"),"rose",0],
     ["search","search",t("search"),"blue",0],["account","idCard",t("account"),"gold",0],
@@ -616,6 +622,7 @@ function viewHome(){
     </div>
     <h2 class="section nq-section">${L("خدمات النادي","Services du club")}</h2>
     ${servicesGrid()}
+    ${salatCard(true)}
     ${socialShortcuts()}
     ${storiesHtml()}
     ${wallComposer()}
@@ -630,7 +637,7 @@ function viewHome(){
     <div class="grid">${db.initiatives.filter(initiativeVisible).slice(0,3).map(initiativeCard).join("")}</div>
     <section class="card nq-about"><h3>${icon("heart","ic-sm")} ${L("عن النادي","À propos du club")}</h3>
       <p>${esc(db.settings.about)}</p>
-      <p class="meta">${L("المطوّر: قويدري وليد","Développeur : Kouidri Walid")}</p></section>`;
+      <p class="meta">${L("تم تطويره من قبل kouidri walid","Développé par kouidri walid")}</p></section>`;
 }
 /* ---------- News & member posts ---------- */
 const initials = name => String(name||"ع").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
@@ -1666,7 +1673,7 @@ function viewMore(){
     <section class="card nq-about" style="margin-top:16px"><h3>${esc(t("club"))}</h3>
       <p>${esc(db.settings.about)}</p>
       <p class="meta">نصنع اليوم... لنترك أثرًا يدوم</p>
-      <p class="meta">${L("المطوّر: قويدري وليد","Développeur : Kouidri Walid")}</p></section>`;
+      <p class="meta">${L("تم تطويره من قبل kouidri walid","Développé par kouidri walid")}</p></section>`;
 }
 
 /* ----- Tasbih (automatic dhikr counter) ----- */
@@ -1762,6 +1769,7 @@ function viewTasbih(){
       count:st.history[dayKey(d)]||0}; });
   const maxDay=Math.max(1,...days.map(d=>d.count));
   return `<h2 class="section">${icon("beads")} ${esc(t("tasbih"))}</h2>
+  ${salatCard(false)}
   <section class="card tasbih-card">
     <div class="chips" style="justify-content:center">
       ${DHIKR_LIST.map(d=>`<button class="chip ${st.dhikr===d?"active":""}" data-action="tasbih-dhikr" data-v="${esc(d)}">${esc(d)}</button>`).join("")}
@@ -1815,6 +1823,132 @@ function viewTasbih(){
     <p class="meta" style="text-align:center">${L("يُحفظ عدّك في هذا المتصفح ويعمل دون اتصال. التسبيح التلقائي يعدّ وحده بالسرعة التي تختارها، مع اهتزاز عند إتمام الهدف.","Votre compteur est sauvegardé dans ce navigateur et fonctionne hors ligne.")}</p>
   </section>`;
 }
+
+
+/* ---------- salat-reminder-v11: تذكير الصلاة على النبي ﷺ ---------- */
+const SALAT_TEXT = "اللهم صلِّ وسلِّم على نبينا محمد ﷺ";
+function salatState(){
+  const k=myChatKey();
+  if(!db.salat[k]||typeof db.salat[k]!=="object")
+    db.salat[k]={enabled:true,intervalMin:60,sound:true,vibrate:true,
+      nextAt:Date.now()+60*60000,pausedDate:"",history:{},total:0};
+  const st=db.salat[k];
+  if(!st.history||typeof st.history!=="object") st.history={};
+  if(!st.intervalMin||st.intervalMin<1) st.intervalMin=60;
+  if(!st.nextAt) st.nextAt=Date.now()+st.intervalMin*60000;
+  return st;
+}
+const salatToday = () => { const st=(db.salat||{})[myChatKey()];
+  return st&&st.history?(st.history[dayKey()]||0):0; };
+function salatCountdownText(){
+  const st=salatState();
+  if(!st.enabled) return L("التذكير متوقف","Rappel désactivé");
+  if(st.pausedDate===dayKey()) return L("متوقف اليوم — يعود غدًا بإذن الله","En pause aujourd'hui");
+  const ms=Math.max(0,st.nextAt-Date.now());
+  const m=Math.floor(ms/60000), sec=Math.floor(ms%60000/1000);
+  const h=Math.floor(m/60);
+  const when=h>0?`${h} ${L("ساعة","h")} ${m%60} ${L("دقيقة","min")}`
+    :m>0?`${m} ${L("دقيقة","min")} ${sec} ${L("ثانية","s")}`:`${sec} ${L("ثانية","s")}`;
+  return L("التذكير القادم بعد ","Prochain rappel dans ")+when;
+}
+function salatCard(compact){
+  const st=salatState();
+  const iv=[15,30,60,120];
+  const ivLabel=n=>n<60?`${n} ${L("دقيقة","min")}`:n===60?L("كل ساعة","Chaque heure"):`${n/60} ${L("ساعتين","2 h")}`;
+  return `<section class="card salat-card" aria-label="${L("تذكير الصلاة على النبي","Rappel de salat")}">
+    <div class="row between"><h3>${icon("bell","ic-sm")} ${L("تذكير الصلاة على النبي ﷺ","Rappel : prière sur le Prophète ﷺ")}</h3>
+      <button class="chip ${st.enabled?"active":""}" data-action="salat-toggle" aria-pressed="${!!st.enabled}">
+        ${st.enabled?L("مفعّل","Activé"):L("متوقف","Désactivé")}</button></div>
+    <p class="salat-text">${SALAT_TEXT}</p>
+    <p class="meta" data-salat-countdown>${esc(salatCountdownText())}</p>
+    <div class="stats salat-stats">
+      <div class="stat"><b data-salat-today>${salatToday()}</b><span>${L("صلوات اليوم","Aujourd'hui")}</span></div>
+      <div class="stat"><b data-salat-total>${st.total||0}</b><span>${L("المجموع الكلي","Total")}</span></div>
+    </div>
+    ${compact?`<div class="row" style="justify-content:center;margin-top:10px">
+        <button class="btn btn-gold" data-action="salat-now">${icon("heart","ic-sm")} ${L("صلّيت الآن","Je l'ai fait")}</button>
+        <button class="btn btn-ghost" data-nav="tasbih">${icon("bell","ic-sm")} ${L("إعدادات التذكير","Réglages du rappel")}</button>
+      </div>`
+    :`<div class="salat-settings">
+      <label>${L("تكرار التذكير","Fréquence du rappel")}</label>
+      <div class="chips">${iv.map(n=>`<button class="chip ${st.intervalMin===n?"active":""}"
+        data-action="salat-interval" data-v="${n}">${ivLabel(n)}</button>`).join("")}</div>
+      <form data-form="salat-custom" class="tasbih-custom">
+        <input name="minutes" type="number" min="1" max="1440" placeholder="${L("أو كل كم دقيقة؟ (مخصص)","Ou toutes les combien de minutes ?")}">
+        <button class="btn btn-ghost btn-sm">${L("تعيين","Définir")}</button></form>
+      <div class="row">
+        <button class="chip ${st.sound?"active":""}" data-action="salat-sound" aria-pressed="${!!st.sound}">${icon(st.sound?"volume":"volumeX","ic-sm")} ${L("صوت المنبه","Son")}</button>
+        <button class="chip ${st.vibrate?"active":""}" data-action="salat-vibrate" aria-pressed="${!!st.vibrate}">${icon("bell","ic-sm")} ${L("الاهتزاز","Vibration")}</button>
+        <button class="chip" data-action="salat-notify">${icon("bell","ic-sm")} ${L("إشعارات المتصفح","Notifications du navigateur")}</button>
+        <button class="btn btn-gold btn-sm" data-action="salat-now">${icon("heart","ic-sm")} ${L("صلّيت الآن","Je l'ai fait")}</button>
+      </div>
+      <p class="meta">${L("يعمل المنبه أثناء فتح التطبيق (أو تثبيته على الشاشة الرئيسية وبقائه مفتوحًا في الخلفية القريبة)؛ دون خادم مركزي لا يمكن إرسال تنبيهات والتطبيق مغلق تمامًا. مفعّل افتراضيًا كل ساعة، ويمكنك إيقافه في أي وقت من الزر في الأعلى.",
+        "Le rappel fonctionne pendant que l'application est ouverte ; sans serveur, aucune alerte n'est possible application fermée. Activé par défaut chaque heure, désactivable à tout moment.")}</p>
+    </div>`}
+  </section>`;
+}
+let salatShowing=false, salatAudio=null;
+function salatChime(){
+  const st=salatState(); if(!st.sound) return;
+  try{
+    salatAudio=salatAudio||new (window.AudioContext||window.webkitAudioContext)();
+    if(salatAudio.state==="suspended") salatAudio.resume();
+    [784,988].forEach((f,i)=>{
+      const o=salatAudio.createOscillator(), g=salatAudio.createGain();
+      const t0=salatAudio.currentTime+i*.35;
+      o.frequency.value=f; o.type="sine";
+      g.gain.setValueAtTime(.0001,t0);
+      g.gain.exponentialRampToValueAtTime(.14,t0+.04);
+      g.gain.exponentialRampToValueAtTime(.001,t0+.6);
+      o.connect(g); g.connect(salatAudio.destination);
+      o.start(t0); o.stop(t0+.65);
+    });
+  }catch(e){}
+}
+function salatFire(){
+  const st=salatState();
+  salatShowing=true;
+  const b=document.getElementById("salatBanner");
+  if(b){
+    b.innerHTML=`<div class="salat-banner-card">
+      <div class="salat-banner-ic">${icon("bell","ic-lg")}</div>
+      <h3>${L("تذكير الصلاة على النبي ﷺ","Rappel : prière sur le Prophète ﷺ")}</h3>
+      <p class="salat-text big">${SALAT_TEXT}</p>
+      <div class="row" style="justify-content:center">
+        <button class="btn btn-gold" data-action="salat-done">${icon("check","ic-sm")} ${L("صلّيت","Je l'ai fait")}</button>
+        <button class="btn btn-ghost" data-action="salat-snooze">${icon("clock","ic-sm")} ${L("تأجيل 5 دقائق","Reporter 5 min")}</button>
+        <button class="btn btn-ghost" data-action="salat-stop-today">${L("إيقاف اليوم","Pause aujourd'hui")}</button>
+      </div></div>`;
+    b.classList.remove("hidden");
+  }
+  if(st.vibrate&&navigator.vibrate) navigator.vibrate([220,110,220,110,320]);
+  salatChime();
+  try{
+    if(document.hidden&&"Notification" in window&&Notification.permission==="granted")
+      new Notification(L("تذكير الصلاة على النبي ﷺ","Rappel de salat"),{body:SALAT_TEXT,icon:"icon.svg"});
+  }catch(e){}
+}
+function salatHide(){
+  salatShowing=false;
+  const b=document.getElementById("salatBanner");
+  if(b){ b.classList.add("hidden"); b.innerHTML=""; }
+}
+function salatCount(){
+  const st=salatState();
+  st.history[dayKey()]=(st.history[dayKey()]||0)+1;
+  st.total=(st.total||0)+1; save();
+  document.querySelectorAll("[data-salat-today]").forEach(el=>el.textContent=salatToday());
+  document.querySelectorAll("[data-salat-total]").forEach(el=>el.textContent=st.total||0);
+}
+function salatTick(){
+  const st=salatState();
+  document.querySelectorAll("[data-salat-countdown]")
+    .forEach(el=>el.textContent=salatCountdownText());
+  if(!st.enabled||salatShowing) return;
+  if(st.pausedDate===dayKey()) return;
+  if(Date.now()>=st.nextAt) salatFire();
+}
+setInterval(salatTick,1000);
 
 /* ---------- Events ---------- */
 document.addEventListener("click", e=>{
@@ -1899,6 +2033,34 @@ document.addEventListener("click", e=>{
       if(st.sound) tasbihBeep(false); break; }
     case "tasbih-vibrate": { const st=tasbihState(); st.vibrate=!st.vibrate; save(); render();
       if(st.vibrate&&navigator.vibrate) navigator.vibrate(30); break; }
+    case "salat-toggle": { const st=salatState(); st.enabled=!st.enabled;
+      if(st.enabled){ st.pausedDate=""; st.nextAt=Date.now()+st.intervalMin*60000; }
+      else salatHide();
+      save(); render(); toast(st.enabled?L("فُعّل تذكير الصلاة على النبي ﷺ.","Rappel activé.")
+        :L("أُوقف تذكير الصلاة على النبي.","Rappel désactivé.")); break; }
+    case "salat-interval": { const st=salatState(); st.intervalMin=+btn.dataset.v||60;
+      st.enabled=true; st.pausedDate=""; st.nextAt=Date.now()+st.intervalMin*60000;
+      save(); render(); toast(L("سيذكّرك التطبيق بالصلاة على النبي ﷺ كل ","Rappel toutes les ")
+        +(st.intervalMin<60?st.intervalMin+L(" دقيقة."," min."):st.intervalMin===60?L("ساعة.","heure."):L("ساعتين.","2 h."))); break; }
+    case "salat-sound": { const st=salatState(); st.sound=!st.sound; save(); render(); break; }
+    case "salat-vibrate": { const st=salatState(); st.vibrate=!st.vibrate; save(); render(); break; }
+    case "salat-now": salatCount(); toast(L("تقبّل الله — صلوات اليوم: ","Accepté, inch'Allah — aujourd'hui : ")+salatToday()); break;
+    case "salat-done": { const st=salatState(); salatCount();
+      st.nextAt=Date.now()+st.intervalMin*60000; save(); salatHide();
+      toast(L("تقبّل الله — صلوات اليوم: ","Accepté, inch'Allah — aujourd'hui : ")+salatToday()); break; }
+    case "salat-snooze": { const st=salatState(); st.nextAt=Date.now()+5*60000;
+      save(); salatHide(); toast(L("سأذكّرك بعد 5 دقائق بإذن الله.","Rappel dans 5 minutes.")); break; }
+    case "salat-stop-today": { const st=salatState(); st.pausedDate=dayKey();
+      const tmr=new Date(); tmr.setDate(tmr.getDate()+1); tmr.setHours(0,0,0,0);
+      st.nextAt=tmr.getTime()+st.intervalMin*60000; save(); salatHide(); render();
+      toast(L("أُوقف التذكير اليوم — يعود غدًا بإذن الله.","En pause aujourd'hui.")); break; }
+    case "salat-notify": {
+      if(!("Notification" in window)){ toast(L("هذا المتصفح لا يدعم الإشعارات.","Notifications non prises en charge.")); break; }
+      if(Notification.permission==="granted"){ toast(L("إشعارات المتصفح مفعّلة.","Notifications déjà activées.")); break; }
+      Notification.requestPermission().then(p=>toast(p==="granted"
+        ?L("فُعّلت إشعارات المتصفح للتذكير.","Notifications activées.")
+        :L("لم تُمنح صلاحية الإشعارات — سيظهر التذكير داخل التطبيق.","Permission refusée.")));
+      break; }
     case "member-post-open": openMemberPostForm(); break;
     case "member-post-edit": { const p=db.memberPosts.find(x=>x.id===id);
       if(p&&me()&&p.authorId===me().id) openMemberPostForm(p); break; }
@@ -1970,7 +2132,13 @@ document.addEventListener("submit", async e=>{
   const fd=new FormData(form), kind=form.dataset.form, id=+form.dataset.id||null;
   const num=k=>+(fd.get(k)||0), str=k=>(fd.get(k)||"").toString().trim();
   try{
-    if(kind==="tasbih-custom"){
+    if(kind==="salat-custom"){
+      const st=salatState(), mins=Math.min(1440,Math.max(1,num("minutes")||0));
+      if(!mins){ toast(L("اكتب عدد الدقائق.","Écrivez le nombre de minutes.")); return; }
+      st.intervalMin=mins; st.enabled=true; st.pausedDate="";
+      st.nextAt=Date.now()+mins*60000; save(); render();
+      toast(L("سيذكّرك التطبيق بالصلاة على النبي ﷺ كل ","Rappel toutes les ")+mins+L(" دقيقة."," min.")); }
+    else if(kind==="tasbih-custom"){
       const st=tasbihState(), custom=str("custom").slice(0,80);
       if(custom.length<2) return toast(L("اكتب الذكر أولًا.","Écrivez le dhikr d'abord."));
       st.custom=custom; st.dhikr=custom; st.count=0; save(); render(); }

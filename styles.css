@@ -629,3 +629,29 @@ html[data-theme="dark"] .tone-rose{background:#3d1a24;color:#fda4af}
   main{padding-top:18px}
   #floatChat{bottom:112px}
 }
+
+/* salat-reminder-v11: developer bar + blessings reminder */
+#devBar{background:linear-gradient(90deg,var(--green-900),#8a6d14,var(--green-900));color:var(--gold-light);
+  text-align:center;font-size:13px;font-weight:800;letter-spacing:.2px;padding:5px 10px;
+  border-bottom:1px solid rgba(232,207,122,.5)}
+#devBar span{color:#fff}
+.salat-card{margin:16px 0;border:1.5px solid var(--gold-light);
+  background:linear-gradient(160deg,var(--surface-2),var(--card))}
+.salat-card h3{margin:0}
+.salat-text{text-align:center;font-size:clamp(18px,5vw,24px);font-weight:800;color:var(--heading);
+  margin:10px 0 4px;line-height:1.9}
+.salat-text.big{font-size:clamp(22px,6.5vw,30px)}
+.salat-card .meta{text-align:center}
+.salat-stats{grid-template-columns:1fr 1fr;margin-top:10px}
+.salat-settings{margin-top:14px}
+.salat-settings .chips{margin:6px 0 10px}
+#salatBanner{position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;
+  padding:18px;background:rgba(4,35,20,.62)}
+.salat-banner-card{background:var(--surface);color:var(--ink);border:2px solid var(--gold);
+  border-radius:24px;box-shadow:var(--shadow);padding:26px 20px;text-align:center;
+  width:min(520px,100%);animation:salatIn .35s ease}
+.salat-banner-card h3{margin:4px 0 0;font-size:20px}
+.salat-banner-ic{color:var(--gold);display:flex;justify-content:center}
+.salat-banner-card .row{margin-top:16px}
+@keyframes salatIn{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.salat-banner-card{animation:none}}
