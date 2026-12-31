@@ -1,5 +1,7 @@
 "use strict";
-/* facebook-social-v9: Facebook-like social bar, stories, reactions (like/love/support),
+/* naqel-style-v10: Naqel-Cargo-style home (curved dotted header, hero banner,
+   two big action cards, 3 stat cards, services grid, latest, floating chat).
+   facebook-social-v9: Facebook-like social bar, stories, reactions (like/love/support),
    people-you-may-know suggestions, big friend-request cards, presence (lastSeen).
    facebook-tasbih-v8: automatic tasbih counter, friend requests between members,
    Facebook-style posts wall (composer, feed filters, share, inline comments, profiles).
@@ -106,6 +108,11 @@ const ICON_PATHS = {
   volume:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/>',
   volumeX:'<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/>',
   grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  idCard:'<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><circle cx="8.5" cy="11" r="2.2"/><path d="M5.5 16.5c.6-1.7 1.7-2.5 3-2.5s2.4.8 3 2.5"/><path d="M15 9.5h4M15 13h4"/>',
+  arrow:'<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+  logout:'<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+  layers:'<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>'
 };
 const icon = (name, cls="") =>
@@ -350,7 +357,18 @@ function renderNav(){
   const sb=document.getElementById("searchBtn"); if(sb){ sb.setAttribute("aria-label",t("search")); sb.title=t("search"); }
   document.getElementById("langBtn").textContent = lang==="ar" ? "FR" : "عربي";
   const u=me();
-  document.getElementById("authBtn").textContent = u ? u.name.split(" ")[0] : t("login");
+  document.getElementById("authBtn").textContent = u ? t("account") : t("login");
+  const hu=document.getElementById("headerUserName"), ha=document.getElementById("headerAvatar");
+  if(hu&&ha){ const nm=u?u.name:(savedGuestName()||t("guest"));
+    hu.textContent=nm.split(" ").slice(0,2).join(" ");
+    ha.textContent=initials(nm);
+    const hs=document.getElementById("headerUserSub");
+    if(hs) hs.textContent=u?(u.role==="admin"?(lang==="fr"?"Administrateur":"مسؤول"):(lang==="fr"?"Membre":"عضو"))
+      :(lang==="fr"?"Visiteur — touchez pour vous connecter":"زائر — اضغط للدخول"); }
+  const fb=document.getElementById("floatChatBadge");
+  if(fb){ fb.textContent=chatUnread>99?"99+":chatUnread; fb.classList.toggle("hidden",!chatUnread); }
+  const fc=document.getElementById("floatChat");
+  if(fc) fc.classList.toggle("hidden", route==="chat"||route==="messages");
   const unread = u ? db.notifications.filter(n=>(n.audience==="all"||n.userId===u.id) && !n.readBy.includes(u.id)).length : 0;
   const badge=document.getElementById("bellBadge");
   badge.textContent=unread; badge.classList.toggle("hidden",!unread);
@@ -376,7 +394,8 @@ function footerHtml(){
   if(s.whatsapp) links.push(`<a href="https://wa.me/${esc(s.whatsapp.replace(/[^\d]/g,""))}" target="_blank" rel="noopener">WhatsApp</a>`);
   add("https://github.com/kouidrewalid-web/impactmakersclub","GitHub");
   return `<footer class="site pattern"><strong>${esc(t("club"))}</strong> — Impact Makers Club<br>
-    نصنع اليوم... لنترك أثرًا يدوم<br>${links.join("")}
+    نصنع اليوم... لنترك أثرًا يدوم<br>
+    <span class="dev-credit">${lang==="fr"?"Développeur : Kouidri Walid":"المطوّر: قويدري وليد"}</span><br>${links.join("")}
     ${s.email?`<div dir="ltr">${esc(s.email)}</div>`:""}${s.phone?`<div dir="ltr">${esc(s.phone)}</div>`:""}
     ${s.address?`<div>${esc(s.address)}</div>`:""}</footer>`;
 }
@@ -534,36 +553,84 @@ function storiesHtml(){
     </div>
   </section>`;
 }
+/* ---------- naqel-style-v10: services grid + home ---------- */
+function servicesGrid(){
+  const unread=unreadChatCount(), pending=pendingIncomingCount();
+  const items=[
+    ["wall","news",t("wall"),"gold",0],["people","users",t("people"),"green",pending],
+    ["messages","chat",lang==="fr"?"Messages":"الرسائل","teal",unread],["tasbih","beads",t("tasbih"),"violet",0],
+    ["activities","calendar",t("activities"),"blue",0],["initiatives","sprout",t("initiatives"),"green",0],
+    ["news","news",t("news"),"amber",0],["gallery","image",t("gallery"),"rose",0],
+    ["search","search",t("search"),"blue",0],["account","idCard",t("account"),"gold",0],
+    ["notifications","bell",t("notifications"),"amber",0]
+  ];
+  if(isAdmin()) items.push(["admin","shield",t("admin"),"violet",0]);
+  return `<div class="services-grid">${items.map(([r,ic,label,tone,badge])=>
+    `<button class="service-tile" data-nav="${r}" aria-label="${esc(label)}">
+      <span class="service-ic tone-${tone}">${icon(ic)}${badge?`<span class="tile-badge">${badge>99?"99+":badge}</span>`:""}</span>
+      <strong>${esc(label)}</strong></button>`).join("")}
+    <button class="service-tile" data-action="toggle-theme" aria-label="${esc(t("darkMode"))}">
+      <span class="service-ic tone-violet">${icon(currentTheme()==="dark"?"sun":"moon")}</span>
+      <strong>${esc(currentTheme()==="dark"?t("lightMode"):t("darkMode"))}</strong></button>
+  </div>`;
+}
 function viewHome(){
   const s=stats(), now=Date.now();
   const upcoming=db.activities.filter(a=>a.status==="published"&&new Date(a.startsAt)>=now)
     .sort((a,b)=>new Date(a.startsAt)-new Date(b.startsAt)).slice(0,3);
+  const latestPosts=[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).slice(0,2);
   const posts=db.posts.filter(p=>p.published)
-    .sort((a,b)=>(b.pinned-a.pinned)||new Date(b.createdAt)-new Date(a.createdAt)).slice(0,3);
-  const stat=(v,k,ic)=>`<div class="stat"><span class="stat-ic">${icon(ic)}</span><b>${v}</b><span>${esc(t(k))}</span></div>`;
-  return `<section class="hero pattern">
-      <img class="logo-img" alt="شعار نادي صُنّاع الأثر">
-      <h1>${esc(t("club"))}</h1><div class="en">Impact Makers Club</div>
-      <div class="slogan">نصنع اليوم... لنترك أثرًا يدوم</div>
-      <p class="about">${esc(db.settings.about)}</p>
-      <div class="row" style="justify-content:center">
-        <button class="btn btn-gold" data-nav="account">${icon("users","ic-sm")} انضم إلى النادي</button>
-        <button class="btn btn-ghost" data-nav="activities">${esc(t("activities"))}</button>
-        <button class="btn btn-ghost" data-nav="initiatives">${esc(t("initiatives"))}</button>
-      </div></section>
+    .sort((a,b)=>(b.pinned-a.pinned)||new Date(b.createdAt)-new Date(a.createdAt)).slice(0,2);
+  const u=me();
+  const statCard=(v,label,ic)=>`<div class="nq-stat"><span class="nq-stat-ic">${icon(ic)}</span>
+    <span class="nq-stat-text"><b>${v}</b><span>${esc(label)}</span></span></div>`;
+  return `<section class="nq-hero" aria-label="${esc(t("club"))}">
+      <div class="nq-hero-art" aria-hidden="true"><span class="nq-hero-ring"></span>
+        <img class="logo-img nq-hero-logo" alt=""></div>
+      <div class="nq-hero-text">
+        <span class="nq-hero-kicker">${esc(t("club"))} — Impact Makers Club</span>
+        <h1>${L("نصنع اليوم...<br>لنترك أثرًا يدوم","Créer aujourd'hui...<br>laisser un impact durable")}</h1>
+        <span class="nq-hero-line"></span>
+        <p>${L("نادٍ شبابي جزائري للمبادرات التطوعية والأنشطة الثقافية والتوعوية والتكوينية.",
+               "Club de jeunes algériens : bénévolat, culture, sensibilisation et formation.")}</p>
+        <div class="nq-hero-fields">${[L("تطوع","Bénévolat"),L("ثقافة","Culture"),L("توعية","Sensibilisation"),L("تكوين","Formation")]
+          .map(f=>`<span>${esc(f)}</span>`).join("")}</div>
+      </div>
+    </section>
+    <div class="nq-actions">
+      <button class="nq-action dark" data-nav="account">
+        <span class="nq-action-ic">${icon("users")}</span>
+        <strong>${u?L("حسابي وبطاقتي","Mon compte"):L("انضم إلى النادي","Rejoindre le club")}</strong>
+        <small>${u?"My account":"Join the club"}</small>
+        <span class="nq-arrow">${icon("arrow","ic-sm")}</span></button>
+      <button class="nq-action bright" data-action="initiative-publish-open">
+        <span class="nq-action-ic">${icon("sprout")}</span>
+        <strong>${esc(t("propose"))}</strong>
+        <small>Publish initiative</small>
+        <span class="nq-arrow">${icon("arrow","ic-sm")}</span></button>
+    </div>
+    <div class="nq-stats">
+      ${statCard(s.members,t("members"),"users")}
+      ${statCard(db.initiatives.filter(initiativeVisible).length,t("initiatives"),"sprout")}
+      ${statCard(s.volHours,t("volHours"),"clock")}
+    </div>
+    <h2 class="section nq-section">${L("خدمات النادي","Services du club")}</h2>
+    ${servicesGrid()}
     ${socialShortcuts()}
     ${storiesHtml()}
     ${wallComposer()}
-    <h2 class="section">${esc(t("stats"))}</h2>
-    <div class="stats">${stat(s.members,"members","users")}${stat(s.initiativesDone,"initiativesDone","target")}
-      ${stat(s.beneficiaries,"beneficiaries","heart")}${stat(s.volHours,"volHours","clock")}
-      ${stat(s.courses,"courses","graduation")}${stat(s.certificates,"certificates","award")}</div>
-    <h2 class="section">${esc(t("upcoming"))}</h2>
+    <h2 class="section nq-section">${L("آخر المنشورات","Dernières publications")}</h2>
+    ${latestPosts.length?`<div class="feed">${latestPosts.map(p=>memberPostCard(p)).join("")}</div>`
+      :`<div class="empty">${icon("news","ic-lg")}<br>${L("لا منشورات بعد — كن أول من ينشر من صندوق «بم تفكر؟» في الأعلى.","Aucune publication pour le moment.")}</div>`}
+    <h2 class="section nq-section">${esc(t("upcoming"))}</h2>
     ${upcoming.length?`<div class="grid">${upcoming.map(activityCard).join("")}</div>`:`<div class="empty">${icon("calendar","ic-lg")}<br>لا أنشطة قادمة حاليًا.</div>`}
-    <h2 class="section">${esc(t("latestNews"))}</h2>
+    <h2 class="section nq-section">${esc(t("latestNews"))}</h2>
     ${posts.length?`<div class="grid">${posts.map(postCard).join("")}</div>`:`<div class="empty">${icon("news","ic-lg")}<br>لا أخبار بعد.</div>`}
-    <h2 class="section">${esc(t("initiatives"))}</h2>
-    <div class="grid">${db.initiatives.filter(initiativeVisible).slice(0,3).map(initiativeCard).join("")}</div>`;
+    <h2 class="section nq-section">${esc(t("initiatives"))}</h2>
+    <div class="grid">${db.initiatives.filter(initiativeVisible).slice(0,3).map(initiativeCard).join("")}</div>
+    <section class="card nq-about"><h3>${icon("heart","ic-sm")} ${L("عن النادي","À propos du club")}</h3>
+      <p>${esc(db.settings.about)}</p>
+      <p class="meta">${L("المطوّر: قويدري وليد","Développeur : Kouidri Walid")}</p></section>`;
 }
 /* ---------- News & member posts ---------- */
 const initials = name => String(name||"ع").trim().split(/\s+/).slice(0,2).map(w=>w[0]).join("");
@@ -1594,18 +1661,12 @@ async function sharePost(p){
 
 /* ----- More ----- */
 function viewMore(){
-  const items=[["news","news",t("news")],["activities","calendar",t("activities")],
-    ["initiatives","sprout",t("initiatives")],["gallery","image",t("gallery")],
-    ["account","user",t("account")],["notifications","bell",t("notifications")],
-    ["search","search",t("search")],["wall","news",t("wall")],
-    ["people","users",t("people")],["tasbih","beads",t("tasbih")]];
-  if(isAdmin()) items.push(["admin","shield",t("admin")]);
-  return `<h2 class="section">${icon("grid")} ${esc(t("more"))}</h2>
-    <div class="quick-grid">${items.map(([r,ic,label])=>
-      `<button class="quick-card" data-nav="${r}">${icon(ic)}<strong>${esc(label)}</strong></button>`).join("")}</div>
-    <section class="card" style="margin-top:16px"><h3>${esc(t("club"))}</h3>
+  return `<h2 class="section nq-section">${icon("grid")} ${L("خدمات النادي","Services du club")}</h2>
+    ${servicesGrid()}
+    <section class="card nq-about" style="margin-top:16px"><h3>${esc(t("club"))}</h3>
       <p>${esc(db.settings.about)}</p>
-      <p class="meta">نصنع اليوم... لنترك أثرًا يدوم</p></section>`;
+      <p class="meta">نصنع اليوم... لنترك أثرًا يدوم</p>
+      <p class="meta">${L("المطوّر: قويدري وليد","Développeur : Kouidri Walid")}</p></section>`;
 }
 
 /* ----- Tasbih (automatic dhikr counter) ----- */
@@ -1861,6 +1922,7 @@ document.addEventListener("click", e=>{
         <div class="field"><label>${lang==="fr"?"Votre nom":"اسمك"}</label>
           <input name="guestName" required minlength="2" maxlength="60" autocomplete="name" value="${esc(savedGuestName())}"></div>
         <button class="btn btn-gold" style="width:100%">${lang==="fr"?"Enregistrer":"حفظ"}</button></form>`); break;
+    case "toggle-theme": applyTheme(currentTheme()==="dark"?"light":"dark",true); render(); break;
     case "logout": db.sessionUserId=null; save(); go("home"); toast("تم تسجيل الخروج."); break;
     case "mark-read": { const u=me();
       db.notifications.forEach(n=>{ if((n.audience==="all"||n.userId===u.id)&&!n.readBy.includes(u.id)) n.readBy.push(u.id); });
