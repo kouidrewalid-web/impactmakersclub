@@ -1,5 +1,8 @@
 "use strict";
-/* adhan-weather-v14: adhan icon/section with real adhan sound at prayer
+/* auto-update-v15: installed PWA auto-updates (version.json check +
+   service-worker updatefound/controllerchange, one guarded reload) and an
+   honest local-mode banner until the central server is deployed.
+   adhan-weather-v14: adhan icon/section with real adhan sound at prayer
    times for Ain El Hadjel, M'Sila (local solar calculation, Algeria
    method, offline) + temperature/weather measurement (Open-Meteo).
    central-backend-v13: central server (server/) + frontend sync; local fallback.
@@ -3144,10 +3147,53 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
+/* ---------- auto-update-v15: التحديث التلقائي لكل من ثبّت التطبيق ---------- */
+const APP_VERSION="imc-v15";
+let updateReloading=false;
+function reloadForUpdate(newVersion){
+  if(updateReloading) return;
+  try{ if(sessionStorage.getItem("imc_reloaded_for")===newVersion) return;
+    sessionStorage.setItem("imc_reloaded_for",newVersion); }catch(e){}
+  updateReloading=true;
+  toast(L("يوجد تحديث جديد — جارٍ تحديث التطبيق تلقائيًا…","Mise à jour disponible — actualisation…"));
+  setTimeout(()=>location.reload(),1200);
+}
+async function checkForAppUpdate(){
+  try{
+    const res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
+    if(!res.ok) return false;
+    const data=await res.json().catch(()=>null);
+    if(data&&data.version&&data.version!==APP_VERSION){ reloadForUpdate(data.version); return true; }
+  }catch(e){}
+  return false;
+}
+window.__imcVersion=APP_VERSION; window.__imcCheckUpdate=checkForAppUpdate;
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js").catch(err => console.warn("SW registration failed", err));
+  let hadController=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange",()=>{
+    if(hadController) reloadForUpdate(APP_VERSION+"-sw"); hadController=true;
   });
+  window.addEventListener("load", async () => {
+    try{
+      const reg=await navigator.serviceWorker.register("sw.js");
+      const watch=worker=>{ if(!worker) return;
+        worker.addEventListener("statechange",()=>{
+          if(worker.state==="installed"&&navigator.serviceWorker.controller)
+            reloadForUpdate(APP_VERSION+"-sw");
+        }); };
+      watch(reg.installing);
+      reg.addEventListener("updatefound",()=>watch(reg.installing));
+      const poke=()=>{ reg.update().catch(()=>{}); checkForAppUpdate(); };
+      setTimeout(poke,3000);
+      setInterval(()=>{ if(!document.hidden) poke(); },5*60*1000);
+      window.addEventListener("focus",poke);
+      document.addEventListener("visibilitychange",()=>{ if(!document.hidden) poke(); });
+    }catch(err){ console.warn("SW registration failed", err); }
+  });
+} else {
+  setTimeout(checkForAppUpdate,3000);
+  setInterval(()=>{ if(!document.hidden) checkForAppUpdate(); },5*60*1000);
+  window.addEventListener("focus",checkForAppUpdate);
 }
 
 
@@ -3177,7 +3223,14 @@ function serverStatusText(){
   return serverOnline===false ? L("تعذّر الاتصال بالخادم المركزي — يعمل محليًا مؤقتًا","Serveur injoignable")
     : L("متصل بالخادم المركزي — البيانات مشتركة بين الجميع","Connecté au serveur central");
 }
+function updateLocalModeBanner(){
+  const el=document.getElementById("localModeBanner"); if(!el) return;
+  let dismissed=0; try{ dismissed=+localStorage.getItem("imc_local_banner_dismissed")||0; }catch(e){}
+  const show=!serverMode() && (Date.now()-dismissed>24*60*60*1000);
+  el.classList.toggle("hidden",!show);
+}
 function updateServerIndicator(){
+  updateLocalModeBanner();
   const bar=document.getElementById("devBar"); if(!bar) return;
   let el=document.getElementById("serverStatus");
   if(!el){ el=document.createElement("span"); el.id="serverStatus"; el.className="server-status"; bar.appendChild(el); }
@@ -3258,5 +3311,9 @@ document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
 document.getElementById("favicon").href=window.IMC_LOGO;
 applyLang(); applyTheme(storedTheme() || (systemPrefersDark() ? "dark" : "light"), false);
 applyColorTheme(); render(); refreshInstallBtn(); startServerSync(); weatherRefresh();
+document.getElementById("localModeClose")?.addEventListener("click",()=>{
+  try{ localStorage.setItem("imc_local_banner_dismissed",String(Date.now())); }catch(e){}
+  updateLocalModeBanner();
+});
 setTimeout(()=>document.getElementById("splash").classList.add("done"),1600);
 document.getElementById("splash").addEventListener("click",e=>e.currentTarget.classList.add("done"));

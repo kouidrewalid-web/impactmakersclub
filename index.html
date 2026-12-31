@@ -54,6 +54,12 @@ var m=document.getElementById("themeColor");if(m)m.content=th==="dark"?"#0b1510"
   </div>
 </header>
 
+<div id="localModeBanner" class="local-mode-banner hidden" role="status">
+  <span>أنت في الوضع المحلي: المنشورات لا تظهر بين الهواتف حتى تفعيل الخادم المركزي.</span>
+  <button type="button" class="btn btn-gold btn-sm" data-nav="account">تفعيل الخادم المركزي</button>
+  <button type="button" id="localModeClose" class="local-mode-close" aria-label="إخفاء التنبيه">×</button>
+</div>
+
 <main id="view" tabindex="-1"></main>
 
 <button id="floatChat" data-nav="messages" aria-label="الرسائل">
