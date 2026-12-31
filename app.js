@@ -1,5 +1,7 @@
 "use strict";
-/* everyone-visible-v17: EVERY visitor/installer (even anonymous, no
+/* notify-friends-v18: comment/reaction/friend notifications for every identity;
+   anyone can comment/react and send friend requests to publisher/any user.
+   everyone-visible-v17: EVERY visitor/installer (even anonymous, no
    account/name) broadcasts presence with a stable device identity and
    appears in the friends list of all users; installed-app + active-now
    badges, recently-active sorting, all-users count.
@@ -227,6 +229,9 @@ if(!db.settings.deputyName) db.settings.deputyName="معمري محمد";
 (db.users||[]).forEach(u=>{ if(u.status==="pending") u.status="active"; });
 db.seq=db.seq||{};
 db.seq.friendRequest=db.seq.friendRequest||db.friendRequests.reduce((m,x)=>Math.max(m,x.id||0),0);
+/* notify-friends-v18: friendships/blocks keyed by identity (u:id or g:guest) */
+db.friendRequests.forEach(r=>{ r.fromKey=r.fromKey||idKey(r.from); r.toKey=r.toKey||idKey(r.to); });
+(db.blocks||[]).forEach(r=>{ r.fromKey=r.fromKey||idKey(r.from); r.toKey=r.toKey||idKey(r.to); });
 db.memberPosts.forEach(p=>{ if(!p.authorKey) p.authorKey=p.authorId?("u:"+p.authorId):null;
   if(!Array.isArray(p.likes))p.likes=[]; if(!Array.isArray(p.comments))p.comments=[]; });
 /* chat identity keys: "u:<userId>" for accounts, "g:<guestId>" for guests (open-chat-v6) */
@@ -356,13 +361,16 @@ const postAuthor = p => authorNameOf(p.authorId, p.guestName);
 const commentAuthor = c => authorNameOf(c.userId, c.guestName);
 const guestNameField = () => me() ? "" :
   `<div class="field"><label>${esc(t("yourName"))}</label>
-   <input name="guestName" required minlength="2" maxlength="60" autocomplete="name" value="${esc(savedGuestName())}"></div>`;
+   <input name="guestName" maxlength="60" autocomplete="name" value="${esc(myDisplayName())}"></div>`;
 function readGuestName(str){
   if(me()) return "";
-  const name=str("guestName").slice(0,60);
-  if(name.length<2){ toast(lang==="fr"?"Écrivez votre nom pour publier.":"اكتب اسمك ليظهر مع منشورك."); return null; }
+  let name=str("guestName").slice(0,60).trim();
+  if(name.length<2) name=myDisplayName(); /* anonymous installers can interact too */
   ensureGuestProfile(name); return name;
 }
+const myKey = () => myChatKey();
+const itemAuthorKey = item => item.authorKey || (item.authorId?("u:"+item.authorId):(item.createdBy?("u:"+item.createdBy):null));
+const commenterKey = c => c.authorKey || (c.userId?("u:"+c.userId):null);
 /* simple anti-spam: minimum interval between guest posts / comments in this browser */
 function guestRateOk(kind){
   if(me()) return true;
@@ -431,7 +439,7 @@ function renderNav(){
   if(fb){ fb.textContent=chatUnread>99?"99+":chatUnread; fb.classList.toggle("hidden",!chatUnread); }
   const fc=document.getElementById("floatChat");
   if(fc) fc.classList.toggle("hidden", route==="chat"||route==="messages");
-  const unread = u ? db.notifications.filter(n=>(n.audience==="all"||n.userId===u.id) && !n.readBy.includes(u.id)).length : 0;
+  const unread = unreadNotifCount();
   const badge=document.getElementById("bellBadge");
   badge.textContent=unread; badge.classList.toggle("hidden",!unread);
 }
@@ -493,6 +501,7 @@ function initiativeCard(i){
     <div class="progress" aria-label="التقدم ${i.progress||0}%"><i style="width:${i.progress||0}%"></i></div>
     <p class="meta">التقدم ${i.progress||0}% • فريق العمل ${i.team.length} • المستفيدون ${i.beneficiaries||0}</p>
     <div class="row post-actions">${initiativeLikeBtn(i)}
+      ${itemAuthorKey(i)?friendButtons(itemAuthorKey(i),true):""}
       <button class="btn btn-ghost btn-sm" data-nav="initiative" data-arg="${i.id}">${icon("comment","ic-sm")} ${esc(t("comments"))} (${(i.comments||[]).length})</button>
       <button class="btn btn-sm" data-nav="initiative" data-arg="${i.id}">التفاصيل والانضمام</button></div></article>`;
 }
@@ -544,9 +553,11 @@ function toggleReaction(kind,id,value){
   normalizeReactions(item);
   const aid=String(actorId()), mine=item.reactions[aid]||null;
   const next=value||mine||"like";
-  if(mine===next) delete item.reactions[aid]; else item.reactions[aid]=next;
+  const removed = mine===next;
+  if(removed) delete item.reactions[aid]; else item.reactions[aid]=next;
   normalizeReactions(item);
   expandedReactions.delete(kind+":"+id);
+  if(!removed) notifyInteraction(kind,item,"reaction",myDisplayName(),reactionLabel(next));
   save(); relayPublishReaction(kind,item); render();
   if(serverMode()&&item.serverId){ const val=item.reactions[aid]||null;
     (async()=>{ try{ await ensureGuestToken(); await api(`/api/${kind==="post"?"posts":"initiatives"}/${item.serverId}/reaction`,{method:"POST",body:{value:val}}); await syncFromServer(); }catch(e){ toast(e.message); } })(); }
@@ -569,11 +580,10 @@ function socialShortcuts(){
         <span>${unread?unread+" "+(lang==="fr"?"non lu(s)":"غير مقروءة"):(lang==="fr"?"Discuter avec tous":"راسل أي شخص")}</span></button>
       <button class="social-shortcut" data-action="open-friend-requests">${icon("userPlus")}${badge(pending)}
         <strong>${esc(t("friendRequests"))}</strong>
-        <span>${u?(pending?pending+" "+(lang==="fr"?"en attente":"بانتظارك"):(lang==="fr"?"Voir les demandes":"عرض الطلبات"))
-                  :(lang==="fr"?"Inscrivez-vous pour ajouter":"سجّل حسابك لإضافة أصدقاء")}</span></button>
+        <span>${pending?pending+" "+(lang==="fr"?"en attente":"بانتظارك"):(lang==="fr"?"Voir les demandes":"عرض الطلبات")}</span></button>
       <button class="social-shortcut" data-action="open-friends">${icon("users")}
         <strong>${esc(t("friends"))}</strong>
-        <span>${u?friendCount(u.id)+" "+esc(t("friends")):(lang==="fr"?"Découvrir les membres":"اكتشف الأعضاء")}</span></button>
+        <span>${friendCountKey(myKey())+" "+esc(t("friends"))}</span></button>
     </div>
   </section>`;
 }
@@ -717,13 +727,13 @@ function commentListHtml(p){
       <div class="fb-comment-body"><strong>${esc(commentAuthor(c))}</strong>
         <span class="meta"> • ${fmtDate(c.at)}</span>
         <div>${nl2br(c.text)}</div></div>
-      ${(me()&&((c.userId&&c.userId===me().id)||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="comment-delete" data-id="${p.id}" data-comment="${c.id}" aria-label="حذف التعليق">${icon("trash","ic-sm")}</button>`:""}
+      ${((commenterKey(c)===myKey())||isAdmin())?`<button class="btn btn-danger btn-sm" data-action="comment-delete" data-id="${p.id}" data-comment="${c.id}" aria-label="حذف التعليق">${icon("trash","ic-sm")}</button>`:""}
     </div>`).join("")
     :`<p class="meta">${lang==="fr"?"Aucun commentaire pour le moment.":"لا تعليقات بعد — كن أول من يعلّق."}</p>`}
     <form class="fb-comment-form" data-form="member-comment" data-id="${p.id}">
       ${guestNameField()}
       <div class="fb-comment-row">
-        <span class="avatar sm" aria-hidden="true">${esc(initials(me()?me().name:(savedGuestName()||t("guest"))))}</span>
+        <span class="avatar sm" aria-hidden="true">${esc(initials(myDisplayName()))}</span>
         <input name="text" required maxlength="1000" autocomplete="off"
           placeholder="${lang==="fr"?"Écrire un commentaire…":"اكتب تعليقًا…"}" aria-label="${esc(t("comments"))}">
         <button class="btn btn-gold btn-sm" aria-label="${lang==="fr"?"Publier le commentaire":"نشر التعليق"}">${icon("send","ic-sm")}</button>
@@ -737,7 +747,7 @@ function memberPostCard(p, full=false){
     : (p.authorKey&&String(p.authorKey).startsWith("g:")
       ? `<button class="author-link" data-nav="profile" data-arg="${esc(p.authorKey)}"><strong>${esc(postAuthor(p))}</strong></button> <span class="tag">${esc(t("guest"))}</span>`
       : `<strong>${esc(postAuthor(p))}</strong> <span class="tag">${esc(t("guest"))}</span>`);
-  const showComments = full || expandedComments.has(p.id);
+  const showComments = true; /* notify-friends-v18: comment/reply box always visible to everyone */
   return `<article class="card member-post fb-post">
     <div class="post-head"><span class="avatar${p.authorId?genderClassFor(p.authorId):genderClassForKey(p.authorKey)}" aria-hidden="true">${esc(initials(postAuthor(p)))}</span>
       <div>${authorHead}
@@ -752,6 +762,7 @@ function memberPostCard(p, full=false){
       ${likeBtn(p)}
       <button class="fb-action" data-action="member-post-comments" data-id="${p.id}" aria-expanded="${showComments}">${icon("comment","ic-sm")} ${esc(t("comments"))}</button>
       <button class="fb-action" data-action="member-post-share" data-id="${p.id}">${icon("share","ic-sm")} ${esc(t("share"))}</button>
+      ${itemAuthorKey(p)?friendButtons(itemAuthorKey(p),true):""}
       ${mine?`<button class="fb-action" data-action="member-post-edit" data-id="${p.id}">${icon("edit","ic-sm")} تعديل</button>`:""}
       ${(mine||isAdmin())?`<button class="fb-action danger" data-action="member-post-delete" data-id="${p.id}">${icon("trash","ic-sm")} حذف</button>`:""}
     </div>
@@ -841,8 +852,8 @@ function searchAll(q){
   add("initiatives",t("initiatives"),"sprout",db.initiatives.filter(i=>initiativeVisible(i)&&hit(i.title,i.description,i.category,i.location,initiativeAuthor(i)))
     .map(i=>({title:i.title,snippet:`${i.category} • ${i.location||""} — ${i.description}`,route:"initiative",arg:i.id})));
   add("people",t("people"),"users",allIdentities().filter(x=>hit(x.name,x.wilaya||"",
-      x.kind==="guest"?"زائر":x.role==="admin"?"مسؤول":x.status==="pending"?"بانتظار القبول":"عضو"))
-    .map(x=>({title:x.name,
+      x.kind==="guest"?("زائر مستخدم النادي "+deviceShortNo(x.id)+(x.installed?" مثبّت التطبيق":"")):x.role==="admin"?"مسؤول":x.status==="pending"?"بانتظار القبول":"عضو"))
+    .map(x=>({title:x.name,personKey:x.key,
       snippet:`${x.kind==="guest"?t("guest"):x.role==="admin"?(lang==="fr"?"Admin":"مسؤول"):x.status==="pending"?(lang==="fr"?"En attente":"بانتظار القبول"):(lang==="fr"?"Membre":"عضو")}${x.wilaya?" • "+x.wilaya:""}`,
       route:"profile",arg:x.kind==="user"?x.id:x.key})));
   add("gallery",t("gallery"),"image",db.media.filter(m=>hit(m.title,m.caption))
@@ -854,18 +865,22 @@ function searchResultsHtml(){
     const people=allIdentities().sort((a,b)=>a.name.localeCompare(b.name,"ar"));
     return `<p class="meta" style="margin:0 0 10px">${lang==="fr"?"Tapez un mot pour chercher partout — voici toutes les personnes du club :":"اكتب كلمة للبحث في كل شيء — وهؤلاء كل أشخاص النادي الظاهرون الآن:"}</p>
     ${people.length?`<h3 class="search-group">${icon("users","ic-sm")} ${esc(t("people"))} (${people.length})</h3>
-      <div class="feed">${people.map(x=>`<button class="card search-result" data-nav="profile" data-arg="${x.kind==="user"?x.id:esc(x.key)}">
+      <div class="feed">${people.map(x=>`<article class="card search-result">
+        <button class="author-link" data-nav="profile" data-arg="${x.kind==="user"?x.id:esc(x.key)}">
         <span class="tag">${icon("user","ic-sm")} ${x.kind==="guest"?esc(t("guest")):x.role==="admin"?(lang==="fr"?"Admin":"مسؤول"):x.status==="pending"?(lang==="fr"?"En attente":"بانتظار القبول"):(lang==="fr"?"Membre":"عضو")}</span>
-        <strong>${esc(x.name)}</strong>${x.wilaya?`<span class="meta">${esc(x.wilaya)}</span>`:""}</button>`).join("")}</div>`
+        <strong>${esc(x.name)}</strong>${x.wilaya?`<span class="meta">${esc(x.wilaya)}</span>`:""}</button>
+        <span class="row">${friendButtons(x.key)}</span></article>`).join("")}</div>`
       :`<div class="empty">${icon("users","ic-lg")}<br>${lang==="fr"?"Aucune personne pour le moment.":"لا أشخاص بعد."}</div>`}`;
   }
   const groups=searchAll(searchQuery);
   if(!groups.length) return `<div class="empty">${icon("search","ic-lg")}<br>${esc(t("noResults"))}</div>`;
   return groups.map(g=>`<h3 class="search-group">${icon(g.ic,"ic-sm")} ${esc(g.label)} (${g.items.length})</h3>
-    <div class="feed">${g.items.map(it=>`<button class="card search-result" data-nav="${it.route}" ${it.arg!=null?`data-arg="${it.arg}"`:""}>
+    <div class="feed">${g.items.map(it=>`<article class="card search-result">
+      <button class="author-link" data-nav="${it.route}" ${it.arg!=null?`data-arg="${esc(it.arg)}"`:""}>
       <span class="tag">${icon(g.ic,"ic-sm")} ${esc(g.label)}</span>
       <strong>${esc(it.title)}</strong>
-      <span class="meta">${esc(String(it.snippet||"").slice(0,160))}</span></button>`).join("")}</div>`).join("");
+      <span class="meta">${esc(String(it.snippet||"").slice(0,160))}</span></button>
+      ${it.personKey?`<span class="row">${friendButtons(it.personKey)}</span>`:""}</article>`).join("")}</div>`).join("");
 }
 function viewSearch(){
   return `<h2 class="section">${icon("search","ic-sm")} ${esc(t("search"))}</h2>
@@ -974,6 +989,7 @@ function viewInitiativeDetail(){
     <h3>فريق العمل (${i.team.length})</h3>
     <p>${i.team.length?i.team.map(id=>`<span class="tag">${esc(userName(id))}</span>`).join(" "):"لم ينضم أحد بعد — كن أول المنضمين."}</p>
     <div class="row post-actions">${initiativeLikeBtn(i)}
+      ${itemAuthorKey(i)?friendButtons(itemAuthorKey(i),true):""}
       <span class="reaction-summary">${reactionSummary(i)}</span>
       <span class="tag">${icon("comment","ic-sm")} ${esc(t("comments"))} (${comments.length})</span>
       ${mine?`<button class="btn btn-ghost btn-sm" data-action="initiative-edit" data-id="${i.id}">${icon("edit","ic-sm")} تعديل</button>`:""}
@@ -992,7 +1008,7 @@ function viewInitiativeDetail(){
     ${comments.length?comments.map(c=>`<div class="card comment">
       <div class="post-head"><span class="avatar sm" aria-hidden="true">${esc(initials(commentAuthor(c)))}</span>
       <div><strong>${esc(commentAuthor(c))}</strong><div class="meta">${fmtDate(c.at)}</div></div>
-      ${(u&&((c.userId&&c.userId===u.id)||isAdmin()))?`<button class="btn btn-danger btn-sm" data-action="initiative-comment-delete" data-id="${i.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
+      ${((commenterKey(c)===myKey())||isAdmin())?`<button class="btn btn-danger btn-sm" data-action="initiative-comment-delete" data-id="${i.id}" data-comment="${c.id}">${icon("trash","ic-sm")} حذف</button>`:""}
       </div><div>${nl2br(c.text)}</div></div>`).join("")
       :`<div class="empty">${icon("comment","ic-lg")}<br>لا تعليقات بعد — شارك رأيك أو دعمك.</div>`}
     <section class="card" style="margin-top:14px"><form data-form="initiative-comment" data-id="${i.id}">
@@ -1205,22 +1221,66 @@ async function sendChatMessage(otherKey,text){
 
 function notify(userId,title,body,extra){
   db.notifications.push({id:++db.seq.notification,title,body,audience:userId?"user":"all",
-    userId:userId||null,readBy:[],createdAt:new Date().toISOString(),...(extra||{})});
+    userId:userId||null,audienceKey:userId?("u:"+userId):null,readBy:[],createdAt:new Date().toISOString(),...(extra||{})});
+}
+/* notify-friends-v18: notifications for every identity, incl. guests/anonymous */
+function browserNotify(title,body){
+  try{ if("Notification" in window&&Notification.permission==="granted"&&document.hidden)
+    new Notification(title,{body:String(body||"").slice(0,160)}); }catch(e){}
+}
+function notifyKey(key,title,body,extra){
+  if(!key) return null;
+  if(extra&&extra.dedupeKey&&db.notifications.some(n=>n.dedupeKey===extra.dedupeKey)) return null;
+  const n={id:++db.seq.notification,title,body,audience:"user",
+    userId:String(key).startsWith("u:")?+String(key).slice(2):null,audienceKey:key,
+    readBy:[],createdAt:new Date().toISOString(),...(extra||{})};
+  db.notifications.push(n);
+  if(key===myKey()){ toast(title); browserNotify(title,body); }
+  return n;
+}
+const notifForMe = n => n.audience==="all" || n.audienceKey===myKey()
+  || (me()&&n.userId===me().id);
+const notifReadByMe = n => (n.readBy||[]).includes(myKey()) || (me()&&(n.readBy||[]).includes(me().id));
+function unreadNotifCount(){ return (db.notifications||[]).filter(n=>notifForMe(n)&&!notifReadByMe(n)).length; }
+function notifyInteraction(kind,item,type,actorName,detail,eventId){
+  /* alert publisher + earlier commenters (replies), never the actor */
+  const actorKey=eventId?null:myKey();
+  const targets=new Set();
+  const ak=itemAuthorKey(item); if(ak) targets.add(ak);
+  if(type==="comment") (item.comments||[]).forEach(c=>{ const k=commenterKey(c); if(k) targets.add(k); });
+  const titleTxt=item.title||"";
+  targets.forEach(k=>{
+    if(actorKey&&k===actorKey) return;
+    const isAuthor=k===ak;
+    const title=type==="comment"
+      ? (isAuthor?L("تعليق جديد على منشورك","Nouveau commentaire sur votre publication")
+                 :L("رد جديد في تعليقات منشور تتابعه","Nouvelle réponse dans une publication suivie"))
+      : L("تفاعل جديد على منشورك","Nouvelle réaction sur votre publication");
+    const body=type==="comment"
+      ? L(`${actorName} علّق على «${titleTxt}»: ${String(detail||"").slice(0,120)}`,
+          `${actorName} a commenté « ${titleTxt} » : ${String(detail||"").slice(0,120)}`)
+      : L(`${actorName} تفاعل (${detail}) مع «${titleTxt}».`,
+          `${actorName} a réagi (${detail}) à « ${titleTxt} ».`);
+    notifyKey(k,title,body,{kind,itemId:item.id,openComments:type==="comment",
+      dedupeKey:eventId?("ev:"+eventId+":"+k):undefined});
+  });
 }
 function viewNotifications(){
-  const u=me();
-  if(!u) return `<div class="empty">سجّل دخولك لعرض إشعاراتك.<br><br>
-    <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`;
-  const list=db.notifications.filter(n=>n.audience==="all"||n.userId===u.id)
+  const list=db.notifications.filter(notifForMe)
     .sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
-  return `<div class="row between"><h2 class="section" style="margin:0">${esc(t("notifications"))}</h2>
-    <button class="btn btn-ghost btn-sm" data-action="mark-read">تعليم الكل كمقروء</button></div>
-    <div style="height:14px"></div>
-    ${list.length?list.map(n=>`<div class="card notif ${n.readBy.includes(u.id)?"":"unread"}" style="margin-bottom:10px">
+  const canAsk=("Notification" in window)&&Notification.permission==="default";
+  return `<div class="row between"><h2 class="section" style="margin:0">${esc(t("notifications"))}${unreadNotifCount()?` (${unreadNotifCount()})`:""}</h2>
+    <span class="row">${canAsk?`<button class="btn btn-gold btn-sm" data-action="notif-permission">${icon("bell","ic-sm")} ${L("فعّل إشعارات المتصفح","Activer les notifications")}</button>`:""}
+    <button class="btn btn-ghost btn-sm" data-action="mark-read">${L("تعليم الكل كمقروء","Tout marquer comme lu")}</button></span></div>
+    <p class="meta" style="margin:8px 0 14px">${L("تصلك هنا تنبيهات التعليقات والتفاعلات على منشوراتك وطلبات الصداقة والرسائل — لأي مستخدم، مسجلًا كان أو زائرًا.","Commentaires, réactions, demandes d'ami et messages — pour tous les utilisateurs.")}</p>
+    ${list.length?list.map(n=>`<div class="card notif ${notifReadByMe(n)?"":"unread"}" style="margin-bottom:10px">
       <strong>${esc(n.title)}</strong><p class="meta">${fmtDate(n.createdAt)}</p><div>${nl2br(n.body)}</div>
-      ${n.chatFrom?`<div style="margin-top:8px"><button class="btn btn-sm" data-nav="chat" data-arg="${n.chatFrom}">${icon("chat","ic-sm")} ${lang==="fr"?"Ouvrir la conversation":"فتح المحادثة"}</button></div>`:""}
-      ${n.friendFrom?`<div style="margin-top:8px"><button class="btn btn-sm" data-nav="people">${icon("userPlus","ic-sm")} ${esc(t("friendRequests"))}</button></div>`:""}</div>`).join("")
-      :`<div class="empty">${icon("bell","ic-lg")}<br>لا إشعارات بعد.</div>`}`;
+      <div class="row" style="margin-top:8px">
+      ${n.kind&&n.itemId!=null?`<button class="btn btn-sm" data-action="notif-open" data-id="${n.id}">${icon("comment","ic-sm")} ${L("فتح المنشور والتعليقات","Ouvrir la publication")}</button>`:""}
+      ${n.chatFrom?`<button class="btn btn-sm" data-nav="chat" data-arg="${esc(n.chatFrom)}">${icon("chat","ic-sm")} ${lang==="fr"?"Ouvrir la conversation":"فتح المحادثة"}</button>`:""}
+      ${n.friendFrom?`<button class="btn btn-sm" data-action="open-friend-requests">${icon("userPlus","ic-sm")} ${esc(t("friendRequests"))}</button>`:""}
+      </div></div>`).join("")
+      :`<div class="empty">${icon("bell","ic-lg")}<br>${L("لا إشعارات بعد — عندما يعلّق أحد أو يتفاعل على منشورك سيظهر التنبيه هنا.","Aucune notification pour le moment.")}</div>`}`;
 }
 
 /* ---------- Account ---------- */
@@ -1271,7 +1331,7 @@ function viewAccount(){
       <div class="stat"><span class="stat-ic">${icon("calendar")}</span><b>${myActs.length}</b><span>أنشطة مسجّل فيها</span></div>
       <div class="stat"><span class="stat-ic">${icon("sprout")}</span><b>${myInits.length}</b><span>فرق مبادرات</span></div>
       <div class="stat"><span class="stat-ic">${icon("award")}</span><b>${myCerts.length}</b><span>${esc(t("certificates"))}</span></div>
-      <div class="stat"><span class="stat-ic">${icon("users")}</span><b>${friendsOf(u.id).length}</b><span>${esc(t("friends"))}</span></div>
+      <div class="stat"><span class="stat-ic">${icon("users")}</span><b>${friendCountKey(myKey())}</b><span>${esc(t("friends"))}</span></div>
     </div>
     <div class="row" style="margin-top:14px">
       <button class="btn" data-nav="people">${icon("userPlus","ic-sm")} ${esc(t("people"))}${pendingIncomingCount()?` (${pendingIncomingCount()})`:""}</button>
@@ -1327,7 +1387,7 @@ async function doRegister(fd){
     gender:["male","female"].includes(fd.get("gender"))?fd.get("gender"):"",
     role:first?"admin":"member",status:"active",
     memberNo:"IMC-"+String(db.seq.user).padStart(4,"0"),createdAt:new Date().toISOString()};
-  db.users.push(user); db.sessionUserId=user.id; resetSocialFilters(); save(); relayPresence(true); go("account");
+  db.users.push(user); linkGuestIdentityToUser(user); db.sessionUserId=user.id; resetSocialFilters(); save(); relayPresence(true); go("account");
   if(user.gender) setColorTheme(user.gender==="female"?"pink":"green");
   toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"مرحبًا بك في النادي — انضممت تلقائيًا وأصبحت عضوًا نشطًا.");
 }
@@ -1561,77 +1621,127 @@ function adminSettings(){
 const fr = () => lang==="fr";
 const L = (ar,frText) => fr()?frText:ar;
 
-/* ----- Friends (registered members) ----- */
-const friendReq = (a,b) => (db.friendRequests||[]).find(r=>
-  (r.from===a&&r.to===b)||(r.from===b&&r.to===a));
-const isBlockedBetween = (a,b) => (db.blocks||[]).some(x=>
-  (x.from===a&&x.to===b)||(x.from===b&&x.to===a));
-const iBlocked = (a,b) => (db.blocks||[]).some(x=>x.from===a&&x.to===b);
-function friendsOf(id){
-  return (db.friendRequests||[]).filter(r=>r.status==="accepted"&&(r.from===id||r.to===id))
-    .map(r=>r.from===id?r.to:r.from)
+/* ----- Friends: EVERY app user (registered, guest, anonymous) ----- */
+const reqFrom = r => r.fromKey || idKey(r.from);
+const reqTo = r => r.toKey || idKey(r.to);
+const friendReq = (a,b) => { a=idKey(a); b=idKey(b);
+  return (db.friendRequests||[]).find(r=>
+  (reqFrom(r)===a&&reqTo(r)===b)||(reqFrom(r)===b&&reqTo(r)===a)); };
+const isBlockedBetween = (a,b) => { a=idKey(a); b=idKey(b);
+  return (db.blocks||[]).some(x=>{
+  const f=x.fromKey||idKey(x.from), t2=x.toKey||idKey(x.to);
+  return (f===a&&t2===b)||(f===b&&t2===a); }); };
+const iBlocked = (a,b) => { a=idKey(a); b=idKey(b);
+  return (db.blocks||[]).some(x=>(x.fromKey||idKey(x.from))===a&&(x.toKey||idKey(x.to))===b); };
+function friendsOfKey(key){
+  key=idKey(key);
+  return (db.friendRequests||[]).filter(r=>r.status==="accepted"&&(reqFrom(r)===key||reqTo(r)===key))
+    .map(r=>reqFrom(r)===key?reqTo(r):reqFrom(r));
+}
+function friendsOf(id){ /* legacy numeric wrapper */
+  return friendsOfKey("u:"+id).filter(k=>k.startsWith("u:")).map(k=>+k.slice(2))
     .filter(fid=>db.users.some(u=>u.id===fid));
 }
-const friendCount = id => friendsOf(id).length;
+const friendCountKey = key => friendsOfKey(key).length;
+const friendCount = id => friendCountKey("u:"+id);
 function pendingIncomingCount(){
-  const u=me(); if(!u) return 0;
-  return (db.friendRequests||[]).filter(r=>r.to===u.id&&r.status==="pending").length;
+  return (db.friendRequests||[]).filter(r=>reqTo(r)===myKey()&&r.status==="pending").length;
 }
-function relationOf(otherId){
-  const u=me(); if(!u) return "guest";
-  if(u.id===otherId) return "self";
-  if(iBlocked(u.id,otherId)) return "blocked-by-me";
-  if(isBlockedBetween(u.id,otherId)) return "blocked-me";
-  const r=friendReq(u.id,otherId);
+function relationOf(other){
+  const otherKey=idKey(other), mine=myKey();
+  if(mine===otherKey) return "self";
+  if(iBlocked(mine,otherKey)) return "blocked-by-me";
+  if(isBlockedBetween(mine,otherKey)) return "blocked-me";
+  const r=friendReq(mine,otherKey);
   if(!r) return "none";
   if(r.status==="accepted") return "friends";
-  if(r.status==="pending") return r.from===u.id?"outgoing":"incoming";
+  if(r.status==="pending") return reqFrom(r)===mine?"outgoing":"incoming";
   return "none";
 }
-function friendButtons(otherId){
-  const rel=relationOf(otherId);
-  const msg=`<button class="btn btn-ghost btn-sm" data-nav="chat" data-arg="u:${otherId}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>`;
-  if(rel==="self") return `<button class="btn btn-ghost btn-sm" data-nav="account">${icon("edit","ic-sm")} ${L("تعديل ملفي","Modifier")}</button>`;
-  if(rel==="guest") return `<button class="btn btn-gold btn-sm" data-nav="account">${icon("userPlus","ic-sm")} ${L("سجّل لإضافة صديق","S'inscrire pour ajouter")}</button>${msg}`;
+function friendButtons(other,compact=false){
+  const otherKey=idKey(other), rel=relationOf(otherKey);
+  const dk=`data-key="${esc(otherKey)}"`;
+  const msg=compact?"":`<button class="btn btn-ghost btn-sm" data-nav="chat" data-arg="${esc(otherKey)}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>`;
+  if(rel==="self") return compact?"":`<button class="btn btn-ghost btn-sm" data-nav="account">${icon("edit","ic-sm")} ${L("تعديل ملفي","Modifier")}</button>`;
   if(rel==="friends") return `<span class="tag gold">${icon("userCheck","ic-sm")} ${L("أصدقاء","Amis")}</span>${msg}
-    <button class="btn btn-ghost btn-sm" data-action="friend-remove" data-id="${otherId}">${icon("userX","ic-sm")} ${L("إزالة صديق","Retirer")}</button>`;
-  if(rel==="outgoing") return `<span class="tag">${icon("clock","ic-sm")} ${L("طلب مُرسل","Demande envoyée")}</span>${msg}
-    <button class="btn btn-ghost btn-sm" data-action="friend-cancel" data-id="${otherId}">${L("إلغاء الطلب","Annuler")}</button>`;
-  if(rel==="incoming") return `<button class="btn btn-gold btn-sm" data-action="friend-accept" data-id="${otherId}">${icon("check","ic-sm")} ${L("قبول","Accepter")}</button>
-    <button class="btn btn-danger btn-sm" data-action="friend-decline" data-id="${otherId}">${L("رفض","Refuser")}</button>${msg}`;
+    ${compact?"":`<button class="btn btn-ghost btn-sm" data-action="friend-remove" ${dk}>${icon("userX","ic-sm")} ${L("إزالة صديق","Retirer")}</button>`}`;
+  if(rel==="outgoing") return `<span class="tag">${icon("clock","ic-sm")} ${L("تم إرسال طلب الصداقة","Demande envoyée")}</span>${msg}
+    ${compact?"":`<button class="btn btn-ghost btn-sm" data-action="friend-cancel" ${dk}>${L("إلغاء الطلب","Annuler")}</button>`}`;
+  if(rel==="incoming") return `<button class="btn btn-gold btn-sm" data-action="friend-accept" ${dk}>${icon("check","ic-sm")} ${L("قبول طلب الصداقة","Accepter")}</button>
+    <button class="btn btn-danger btn-sm" data-action="friend-decline" ${dk}>${L("رفض","Refuser")}</button>${msg}`;
   if(rel==="blocked-by-me") return `<span class="tag red">${icon("ban","ic-sm")} ${L("محظور","Bloqué")}</span>
-    <button class="btn btn-ghost btn-sm" data-action="friend-unblock" data-id="${otherId}">${L("إلغاء الحظر","Débloquer")}</button>`;
+    <button class="btn btn-ghost btn-sm" data-action="friend-unblock" ${dk}>${L("إلغاء الحظر","Débloquer")}</button>`;
   if(rel==="blocked-me") return `<span class="tag red">${icon("ban","ic-sm")} ${L("غير متاح","Indisponible")}</span>`;
-  return `<button class="btn btn-gold btn-sm" data-action="friend-add" data-id="${otherId}">${icon("userPlus","ic-sm")} ${esc(t("addFriend"))}</button>${msg}
-    <button class="btn btn-ghost btn-sm" data-action="friend-block" data-id="${otherId}" aria-label="${L("حظر","Bloquer")}">${icon("ban","ic-sm")}</button>`;
+  return `<button class="btn btn-gold btn-sm" data-action="friend-add" ${dk}>${icon("userPlus","ic-sm")} ${L("إرسال طلب صداقة","Envoyer une demande d'ami")}</button>${msg}
+    ${compact?"":`<button class="btn btn-ghost btn-sm" data-action="friend-block" ${dk} aria-label="${L("حظر","Bloquer")}">${icon("ban","ic-sm")}</button>`}`;
 }
-function sendFriendRequest(otherId){
-  const u=me(); if(!u) return toast(L("سجّل دخولك لإرسال طلبات الصداقة.","Connectez-vous pour envoyer des demandes d'ami."));
-  if(u.id===otherId||!db.users.some(x=>x.id===otherId)) return;
-  if(isBlockedBetween(u.id,otherId)) return toast(L("لا يمكن إرسال طلب لهذا الشخص.","Demande impossible."));
-  const existing=friendReq(u.id,otherId);
-  if(existing&&existing.status==="pending"&&existing.from===otherId)
-    return acceptFriendRequest(otherId);
+function relayDeviceOfKey(key){
+  key=idKey(key);
+  return key.startsWith("g:relay_") ? key.slice(8) : null;
+}
+function publishFriendEvent(action,otherKey){
+  if(typeof relayPublish!=="function") return;
+  relayPublish("friend_event",{action,toDevice:relayDeviceOfKey(otherKey),
+    fromName:relayStr(myDisplayName(),60)});
+}
+function sendFriendRequest(other){
+  const otherKey=idKey(other), mine=myKey();
+  if(mine===otherKey) return;
+  if(isBlockedBetween(mine,otherKey)) return toast(L("لا يمكن إرسال طلب لهذا الشخص.","Demande impossible."));
+  const existing=friendReq(mine,otherKey);
+  if(existing&&existing.status==="pending"&&reqFrom(existing)===otherKey)
+    return acceptFriendRequest(otherKey);
   if(existing) return toast(L("يوجد طلب أو صداقة أصلًا.","Demande ou amitié déjà existante."));
-  if(serverMode()){ serverAction("/api/friends/request",{to:otherId}).then(r=>{ if(r) toast(L("أُرسل طلب الصداقة.","Demande d'ami envoyée.")); }); return; }
-  db.friendRequests.push({id:++db.seq.friendRequest,from:u.id,to:otherId,status:"pending",
+  if(serverMode()&&otherKey.startsWith("u:")){
+    serverAction("/api/friends/request",{to:+otherKey.slice(2)})
+      .then(r=>{ if(r) toast(L("أُرسل طلب الصداقة.","Demande d'ami envoyée.")); }); return; }
+  db.friendRequests.push({id:++db.seq.friendRequest,from:mine,to:otherKey,
+    fromKey:mine,toKey:otherKey,status:"pending",
     createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
-  notify(otherId,L("طلب صداقة جديد","Nouvelle demande d'ami"),
-    L(`${u.name} أرسل لك طلب صداقة.`,`${u.name} vous a envoyé une demande d'ami.`),{friendFrom:u.id});
+  notifyKey(otherKey,L("طلب صداقة جديد","Nouvelle demande d'ami"),
+    L(`${myDisplayName()} أرسل لك طلب صداقة.`,`${myDisplayName()} vous a envoyé une demande d'ami.`),
+    {friendFrom:mine});
+  publishFriendEvent("request",otherKey);
   save(); render(); toast(L("أُرسل طلب الصداقة.","Demande d'ami envoyée."));
 }
-function acceptFriendRequest(otherId){
-  const u=me(); if(!u) return;
-  if(serverMode()){ serverAction("/api/friends/accept",{from:otherId}).then(r=>{ if(r) toast(L("أصبحتما صديقين.","Vous êtes maintenant amis.")); }); return; }
-  const r=(db.friendRequests||[]).find(x=>x.from===otherId&&x.to===u.id&&x.status==="pending");
+function acceptFriendRequest(other){
+  const otherKey=idKey(other), mine=myKey();
+  if(serverMode()&&otherKey.startsWith("u:")){
+    serverAction("/api/friends/accept",{from:+otherKey.slice(2)})
+      .then(r=>{ if(r) toast(L("أصبحتما صديقين.","Vous êtes maintenant amis.")); }); return; }
+  const r=(db.friendRequests||[]).find(x=>reqFrom(x)===otherKey&&reqTo(x)===mine&&x.status==="pending");
   if(!r) return;
   r.status="accepted"; r.updatedAt=new Date().toISOString();
-  notify(otherId,L("قُبل طلب صداقتك","Demande d'ami acceptée"),
-    L(`${u.name} قبل طلب صداقتك — أصبحتما صديقين.`,`${u.name} a accepté votre demande.`),{friendFrom:u.id});
+  notifyKey(otherKey,L("قُبل طلب صداقتك","Demande d'ami acceptée"),
+    L(`${myDisplayName()} قبل طلب صداقتك — أصبحتما صديقين.`,`${myDisplayName()} a accepté votre demande.`),
+    {friendFrom:mine});
+  publishFriendEvent("accept",otherKey);
   save(); render(); toast(L("أصبحتما صديقين.","Vous êtes maintenant amis."));
 }
+function endFriendRelation(other,act){
+  const otherKey=idKey(other), mine=myKey();
+  if(serverMode()&&otherKey.startsWith("u:")){ serverAction("/api/friends/"+otherKey.slice(2),undefined,"DELETE"); return; }
+  const r=friendReq(mine,otherKey);
+  if(r){ db.friendRequests=db.friendRequests.filter(x=>x.id!==r.id);
+    publishFriendEvent(act==="friend-remove"?"remove":act==="friend-cancel"?"cancel":"decline",otherKey);
+    save(); render();
+    toast(act==="friend-remove"?L("أُزيل من قائمة الأصدقاء.","Retiré des amis.")
+      :act==="friend-cancel"?L("أُلغي طلب الصداقة.","Demande annulée.")
+      :L("رُفض طلب الصداقة.","Demande refusée.")); }
+}
+function linkGuestIdentityToUser(user){
+  /* friendships/requests/notifications made as guest carry over on register */
+  const gk="g:"+guestId(), uk="u:"+user.id;
+  (db.friendRequests||[]).forEach(r=>{
+    if(reqFrom(r)===gk){ r.fromKey=uk; r.from=uk; }
+    if(reqTo(r)===gk){ r.toKey=uk; r.to=uk; } });
+  (db.blocks||[]).forEach(r=>{
+    if((r.fromKey||idKey(r.from))===gk){ r.fromKey=uk; r.from=uk; }
+    if((r.toKey||idKey(r.to))===gk){ r.toKey=uk; r.to=uk; } });
+  (db.notifications||[]).forEach(n=>{ if(n.audienceKey===gk){ n.audienceKey=uk; n.userId=user.id; } });
+}
 function personCard(u,mode=""){
-  const mutual = me() ? friendsOf(me().id).filter(id=>friendsOf(u.id).includes(id)).length : 0;
+  const mutual = friendsOfKey(myKey()).filter(k=>friendsOfKey("u:"+u.id).includes(k)).length;
   return `<article class="card person-card">
     <button class="person-main" data-nav="profile" data-arg="${u.id}">
       <span class="avatar-wrap"><span class="avatar lg${genderClassFor(u.id)}" aria-hidden="true">${esc(initials(u.name))}</span>${presenceDot({lastSeen:u.lastSeen})}</span>
@@ -1642,8 +1752,8 @@ function personCard(u,mode=""){
     </button>
     ${mode==="requests"
       ? `<div class="request-actions">
-          <button class="btn btn-gold request-big" data-action="friend-accept" data-id="${u.id}">${icon("check","ic-sm")} ${L("قبول","Accepter")}</button>
-          <button class="btn btn-danger request-big" data-action="friend-decline" data-id="${u.id}">${icon("userX","ic-sm")} ${L("حذف الطلب","Supprimer la demande")}</button>
+          <button class="btn btn-gold request-big" data-action="friend-accept" data-key="u:${u.id}">${icon("check","ic-sm")} ${L("قبول","Accepter")}</button>
+          <button class="btn btn-danger request-big" data-action="friend-decline" data-key="u:${u.id}">${icon("userX","ic-sm")} ${L("حذف الطلب","Supprimer la demande")}</button>
           <button class="btn btn-ghost request-big" data-nav="chat" data-arg="u:${u.id}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>
         </div>`
       : `<div class="row person-actions">${friendButtons(u.id)}</div>`}
@@ -1663,9 +1773,9 @@ function guestCard(g){
     </button>
     <div class="row person-actions">${mine
       ? `<span class="tag gold">${L("أنت","Vous")}</span>`
-      : `<button class="btn btn-gold btn-sm" data-nav="chat" data-arg="${esc(key)}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>
+      : `${friendButtons(key)}
          <button class="btn btn-ghost btn-sm" data-nav="profile" data-arg="${esc(key)}">${icon("user","ic-sm")} ${L("الملف والمنشورات","Profil")}</button>
-         ${g.anonymous?`<span class="meta">${L("مستخدم دون حساب بعد","Utilisateur sans compte pour le moment")}</span>`:""}`}</div></article>`;
+         ${g.anonymous?`<span class="meta">${L("مستخدم دون حساب بعد — يمكنك إرسال طلب صداقة له","Sans compte — demande d'ami possible")}</span>`:""}`}</div></article>`;
 }
 async function shareAppLink(){
   const url=location.href.split("#")[0];
@@ -1682,9 +1792,9 @@ async function shareAppLink(){
 }
 function viewPeople(){
   const u=me();
-  const incoming=u?(db.friendRequests||[]).filter(r=>r.to===u.id&&r.status==="pending")
-    .map(r=>db.users.find(x=>x.id===r.from)).filter(Boolean):[];
-  const myFriends=u?friendsOf(u.id).map(id=>db.users.find(x=>x.id===id)).filter(Boolean):[];
+  const incoming=(db.friendRequests||[]).filter(r=>reqTo(r)===myKey()&&r.status==="pending")
+    .map(r=>identityByKey(reqFrom(r))).filter(Boolean);
+  const myFriends=friendsOfKey(myKey()).map(k=>identityByKey(k)).filter(Boolean);
   const q=normalizeAr(peopleQuery);
   const byRecent=(a,b)=>(new Date(b.lastSeen||0)-new Date(a.lastSeen||0))
     || String(a.name).localeCompare(String(b.name),"ar");
@@ -1694,7 +1804,7 @@ function viewPeople(){
       (x.installed?" مثبّت التطبيق":"")).includes(q))
     .sort(byRecent);
   const discoverGuests=(db.guests||[]).filter(g=>"g:"+g.id!==myChatKey())
-    .filter(g=>!q||normalizeAr(g.name+" زائر عضو مستخدم النادي "+(g.wilaya||"")+
+    .filter(g=>!q||normalizeAr(g.name+" "+deviceShortNo(g.id)+" زائر عضو مستخدم النادي "+(g.wilaya||"")+
       (g.installed?" مثبّت التطبيق":"")+(g.anonymous?" دون حساب":"")).includes(q))
     .sort(byRecent);
   const totalUsers=allIdentities().length;
@@ -1702,30 +1812,29 @@ function viewPeople(){
   
   const tabs=[["discover",t("discoverPeople"),"users"],
     ["requests",`${t("friendRequests")}${incoming.length?` (${incoming.length})`:""}`,"userPlus"],
-    ["friends",`${t("friends")}${u?` (${myFriends.length})`:""}`,"userCheck"]];
+    ["friends",`${t("friends")} (${myFriends.length})`,"userCheck"]];
   let body="";
+  const identityCard=(x,mode="")=> x.kind==="user"
+    ? personCard(db.users.find(y=>y.id===x.id),mode)
+    : guestCard((db.guests||[]).find(y=>"g:"+y.id===x.key)||{id:x.key.slice(2),name:x.name});
   if(peopleTab==="requests"){
-    body=!u?`<div class="empty">${icon("userPlus","ic-lg")}<br>${L("سجّل دخولك لعرض طلبات الصداقة الواردة.","Connectez-vous pour voir vos demandes d'ami.")}<br><br>
-        <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`
-      : incoming.length?`<div class="grid">${incoming.map(x=>personCard(x,"requests")).join("")}</div>`
-      : `<div class="empty">${icon("userPlus","ic-lg")}<br>${L("لا طلبات صداقة واردة حاليًا.","Aucune demande d'ami reçue.")}</div>`;
+    body=incoming.length?`<div class="grid">${incoming.map(x=>identityCard(x,"requests")).join("")}</div>`
+      : `<div class="empty">${icon("userPlus","ic-lg")}<br>${L("لا طلبات صداقة واردة حاليًا — عندما يرسل لك أي مستخدم طلبًا سيظهر هنا وفي الإشعارات.","Aucune demande d'ami reçue.")}</div>`;
   } else if(peopleTab==="friends"){
-    body=!u?`<div class="empty">${icon("users","ic-lg")}<br>${L("سجّل دخولك لعرض أصدقائك.","Connectez-vous pour voir vos amis.")}<br><br>
-        <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`
-      : myFriends.length?`<div class="grid">${myFriends.map(personCard).join("")}</div>`
-      : `<div class="empty">${icon("users","ic-lg")}<br>${L("لا أصدقاء بعد — اكتشف الأعضاء وأرسل أول طلب صداقة.","Aucun ami pour le moment.")}</div>`;
+    body=myFriends.length?`<div class="grid">${myFriends.map(x=>identityCard(x)).join("")}</div>`
+      : `<div class="empty">${icon("users","ic-lg")}<br>${L("لا أصدقاء بعد — اكتشف كل مستخدمي التطبيق وأرسل أول طلب صداقة.","Aucun ami pour le moment.")}</div>`;
   } else {
-    const mutualCount=x=>u?friendsOf(u.id).filter(id=>friendsOf(x.id).includes(id)).length:0;
+    const mutualCount=x=>friendsOfKey(myKey()).filter(k=>friendsOfKey("u:"+x.id).includes(k)).length;
     const suggestions=q?[]:discover
-      .filter(x=>!u||relationOf(x.id)==="none")
+      .filter(x=>relationOf("u:"+x.id)==="none")
       .sort((a,b)=>mutualCount(b)-mutualCount(a)||friendCount(b.id)-friendCount(a.id)||a.name.localeCompare(b.name,"ar"))
       .slice(0,6);
     const suggestionIds=new Set(suggestions.map(x=>x.id));
     const rest=q?discover:discover.filter(x=>!suggestionIds.has(x.id));
-    body=`${!u?`<p class="tag gold" style="margin-bottom:12px">${icon("userPlus","ic-sm")} ${L("طلبات الصداقة بين الأعضاء المسجلين — سجّل حسابك لتضيف أصدقاء، ويمكنك مراسلة أي شخص دون حساب.","Les demandes d'ami sont entre membres inscrits.")}</p>`:""}
+    body=`<p class="tag gold" style="margin-bottom:12px">${icon("userPlus","ic-sm")} ${L("يمكنك إرسال طلب صداقة لكل مستخدم في التطبيق — مسجلًا أو زائرًا أو دون حساب — وتصلك الطلبات في الإشعارات.","Vous pouvez envoyer une demande d'ami à tout utilisateur.")}</p>
       <div class="search-box">${icon("search")}
         <input id="peopleSearch" type="search" autocomplete="off" value="${esc(peopleQuery)}"
-          placeholder="${L("ابحث عن عضو بالاسم أو الولاية…","Rechercher un membre…")}" aria-label="${esc(t("search"))}"></div>
+          placeholder="${L("ابحث عن أي مستخدم بالاسم أو الرقم أو الولاية…","Rechercher tout utilisateur…")}" aria-label="${esc(t("search"))}"></div>
       ${suggestions.length?`<h3 class="search-group">${icon("sparkles","ic-sm")} ${esc(t("suggestions"))}</h3>
         <div class="grid">${suggestions.map(x=>personCard(x)).join("")}</div>`:""}
       ${(rest.length+discoverGuests.length)?`<h3 class="search-group">${icon("users","ic-sm")} ${L("كل مستخدمي التطبيق","Tous les utilisateurs de l'application")} (${discover.length+discoverGuests.length})</h3>
@@ -1763,7 +1872,7 @@ function viewProfile(){
         <div class="row" style="justify-content:center">${roleBadge({kind:"guest"})}</div>
         <div class="row" style="justify-content:center;margin-top:10px">${mine
           ? `<span class="tag gold">${L("هذا ملفك كزائر","Votre profil visiteur")}</span>`
-          : `<button class="btn btn-gold btn-sm" data-nav="chat" data-arg="${esc(key)}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>`}
+          : friendButtons(key)}
         </div></section>
       <h2 class="section">${icon("news","ic-sm")} ${L("منشورات","Publications")} ${esc(name.split(" ")[0])} (${posts.length})</h2>
       ${posts.length?`<div class="feed">${posts.map(p=>memberPostCard(p)).join("")}</div>`
@@ -1825,9 +1934,8 @@ function wallPosts(){
   let list=[...db.memberPosts].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)||b.id-a.id);
   const u=me();
   if(wallFilter==="friends"){
-    if(!u) return [];
-    const f=new Set([...friendsOf(u.id),u.id]);
-    list=list.filter(p=>p.authorId&&f.has(p.authorId));
+    const f=new Set([...friendsOfKey(myKey()),myKey()]);
+    list=list.filter(p=>{ const k=itemAuthorKey(p); return k&&f.has(k); });
   } else if(wallFilter==="mine"){
     list=list.filter(p=>u?p.authorId===u.id:(p.authorKey&&p.authorKey==="g:"+guestId()));
   }
@@ -1843,10 +1951,7 @@ function viewWall(){
     ${wallComposer()}
     <div class="chips" role="tablist">${filters.map(([k,label])=>
       `<button class="chip ${wallFilter===k?"active":""}" data-wall-filter="${k}">${esc(label)}</button>`).join("")}</div>
-    ${wallFilter==="friends"&&!u
-      ?`<div class="empty">${icon("users","ic-lg")}<br>${L("سجّل دخولك لعرض منشورات أصدقائك فقط.","Connectez-vous pour voir les publications de vos amis.")}<br><br>
-         <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`
-      : list.length?`<div class="feed">${list.map(p=>memberPostCard(p)).join("")}</div>`
+    ${list.length?`<div class="feed">${list.map(p=>memberPostCard(p)).join("")}</div>`
       :`<div class="empty">${icon("news","ic-lg")}<br>${wallFilter==="mine"
           ?L("لم تنشر شيئًا بعد — اكتب أول منشور لك في الأعلى.","Vous n'avez encore rien publié.")
           :wallFilter==="friends"?L("لا منشورات من أصدقائك بعد.","Aucune publication de vos amis.")
@@ -2674,13 +2779,13 @@ document.addEventListener("click", e=>{
       render(); break; }
     case "share-app": shareAppLink(); break;
     case "open-friend-requests": peopleTab="requests"; go("people"); break;
-    case "open-friends": peopleTab=me()?"friends":"discover"; go("people"); break;
+    case "open-friends": peopleTab="friends"; go("people"); break;
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
       if(serverMode()&&i&&i.serverId&&confirmDel("حذف هذا التعليق؟")){
         serverAction(`/api/initiatives/${i.serverId}/comments/${+btn.dataset.comment}`,undefined,"DELETE"); break; }
-      if(i&&me()&&confirmDel("حذف هذا التعليق؟")){
+      if(i&&confirmDel("حذف هذا التعليق؟")){
         const c=(i.comments||[]).find(x=>x.id===+btn.dataset.comment);
-        if(c&&((c.userId&&c.userId===me().id)||isAdmin())){
+        if(c&&((commenterKey(c)===myKey())||isAdmin())){
           i.comments=i.comments.filter(x=>x.id!==c.id); save(); render(); } } break; }
     case "initiative-hide": case "initiative-show": { const i=db.initiatives.find(x=>x.id===id);
       if(serverMode()&&i&&i.serverId&&isAdmin()){
@@ -2695,28 +2800,33 @@ document.addEventListener("click", e=>{
       break; }
     case "member-post-share": { const p=db.memberPosts.find(x=>x.id===id);
       if(p) sharePost(p); break; }
-    case "friend-add": sendFriendRequest(id); break;
-    case "friend-accept": acceptFriendRequest(id); break;
-    case "friend-decline": case "friend-cancel": case "friend-remove": {
-      const u=me(); if(!u) break;
-      if(serverMode()){ serverAction("/api/friends/"+id,undefined,"DELETE"); break; }
-      const r=friendReq(u.id,id);
-      if(r){ db.friendRequests=db.friendRequests.filter(x=>x.id!==r.id); save(); render();
-        toast(act==="friend-remove"?L("أُزيل من قائمة الأصدقاء.","Retiré des amis.")
-          :act==="friend-cancel"?L("أُلغي طلب الصداقة.","Demande annulée.")
-          :L("رُفض طلب الصداقة.","Demande refusée.")); }
-      break; }
-    case "friend-block": { const u=me(); if(!u) break;
+    case "friend-add": sendFriendRequest(btn.dataset.key||id); break;
+    case "friend-accept": acceptFriendRequest(btn.dataset.key||id); break;
+    case "friend-decline": case "friend-cancel": case "friend-remove":
+      endFriendRelation(btn.dataset.key||id,act); break;
+    case "friend-block": { const otherKey=btn.dataset.key||("u:"+id);
       if(confirmDel(L("حظر هذا الشخص؟ لن يستطيع مراسلتك أو إرسال طلب صداقة.","Bloquer cette personne ?"))){
-        db.friendRequests=(db.friendRequests||[]).filter(r=>!((r.from===u.id&&r.to===id)||(r.from===id&&r.to===u.id)));
-        if(!iBlocked(u.id,id)) db.blocks.push({from:u.id,to:id,at:new Date().toISOString()});
+        db.friendRequests=(db.friendRequests||[]).filter(r=>!((reqFrom(r)===myKey()&&reqTo(r)===otherKey)||(reqFrom(r)===otherKey&&reqTo(r)===myKey())));
+        if(!iBlocked(myKey(),otherKey)) db.blocks.push({from:myKey(),to:otherKey,fromKey:myKey(),toKey:otherKey,at:new Date().toISOString()});
         save(); render(); toast(L("حُظر هذا الشخص.","Personne bloquée."));
-        if(serverMode()) serverAction("/api/friends/block",{to:id}); }
+        if(serverMode()&&otherKey.startsWith("u:")) serverAction("/api/friends/block",{to:+otherKey.slice(2)}); }
       break; }
-    case "friend-unblock": { const u=me(); if(!u) break;
-      db.blocks=(db.blocks||[]).filter(x=>!(x.from===u.id&&x.to===id));
+    case "friend-unblock": { const otherKey=btn.dataset.key||("u:"+id);
+      db.blocks=(db.blocks||[]).filter(x=>!((x.fromKey||idKey(x.from))===myKey()&&(x.toKey||idKey(x.to))===otherKey));
       save(); render(); toast(L("أُلغي الحظر.","Blocage levé."));
-      if(serverMode()) serverAction("/api/friends/unblock",{to:id}); break; }
+      if(serverMode()&&otherKey.startsWith("u:")) serverAction("/api/friends/unblock",{to:+otherKey.slice(2)}); break; }
+    case "notif-permission": {
+      if(!("Notification" in window)){ toast(L("هذا المتصفح لا يدعم الإشعارات.","Notifications non prises en charge.")); break; }
+      Notification.requestPermission().then(p=>{ render(); toast(p==="granted"
+        ?L("فُعّلت إشعارات المتصفح للتعليقات والتفاعلات وطلبات الصداقة.","Notifications activées.")
+        :L("لم تُمنح صلاحية الإشعارات — ستظهر التنبيهات داخل التطبيق.","Permission refusée.")); });
+      break; }
+    case "notif-open": { const n=db.notifications.find(x=>x.id===id);
+      if(n){ if(!notifReadByMe(n)){ n.readBy=n.readBy||[]; n.readBy.push(myKey()); save(); }
+        if(n.kind==="post"){ expandedComments.add(n.itemId); go("memberpost",n.itemId); }
+        else if(n.kind==="initiative") go("initiative",n.itemId);
+        else render(); }
+      break; }
     case "tasbih-tap": tasbihIncrement(); break;
     case "tasbih-auto": if(tasbihTimer) stopTasbihAuto(); else startTasbihAuto(); break;
     case "tasbih-reset": { const st=tasbihState(); st.count=0; save(); updateTasbihDom();
@@ -2807,7 +2917,7 @@ document.addEventListener("click", e=>{
       if(serverMode()&&p&&p.serverId&&confirmDel("حذف هذا التعليق؟")){
         serverAction(`/api/posts/${p.serverId}/comments/${+btn.dataset.comment}`,undefined,"DELETE"); break; }
       const c=p&&(p.comments||[]).find(x=>x.id===+btn.dataset.comment);
-      if(p&&c&&me()&&((c.userId&&c.userId===me().id)||isAdmin())&&confirmDel("حذف هذا التعليق؟")){
+      if(p&&c&&((commenterKey(c)===myKey())||isAdmin())&&confirmDel("حذف هذا التعليق؟")){
         p.comments=p.comments.filter(x=>x.id!==c.id);
         save(); render(); } break; }
     case "update-open": openModal(`<h3>توثيق تقدم المبادرة</h3><form data-form="initiative-update" data-id="${id}">
@@ -2822,9 +2932,9 @@ document.addEventListener("click", e=>{
         <button class="btn btn-gold" style="width:100%">${lang==="fr"?"Enregistrer":"حفظ"}</button></form>`); break;
     case "toggle-theme": applyTheme(currentTheme()==="dark"?"light":"dark",true); render(); break;
     case "logout": setApiToken(""); db.sessionUserId=null; resetSocialFilters(); save(); go("home"); toast("تم تسجيل الخروج."); break;
-    case "mark-read": { const u=me();
-      if(serverMode()){ serverAction("/api/notifications/read-all",{}); break; }
-      db.notifications.forEach(n=>{ if((n.audience==="all"||n.userId===u.id)&&!n.readBy.includes(u.id)) n.readBy.push(u.id); });
+    case "mark-read": {
+      if(serverMode()&&me()){ serverAction("/api/notifications/read-all",{}); }
+      db.notifications.forEach(n=>{ if(notifForMe(n)&&!notifReadByMe(n)){ n.readBy=n.readBy||[]; n.readBy.push(myKey()); } });
       save(); render(); break; }
     case "show-cert": showCertificate(id); break;
     case "print-cert": printCertificate(id); break;
@@ -2975,10 +3085,9 @@ document.addEventListener("submit", async e=>{
       if(!guestRateOk("comment")) return;
       const p=db.memberPosts.find(x=>x.id===id), text=str("text");
       if(!p||!text) return;
-      const u=me(), c={id:++db.seq.comment,userId:u?u.id:null,guestName:u?"":guestName,text,at:new Date().toISOString()};
+      const u=me(), c={id:++db.seq.comment,userId:u?u.id:null,authorKey:myKey(),guestName:u?"":guestName,text,at:new Date().toISOString()};
+      notifyInteraction("post",p,"comment",commentAuthor(c),text);
       p.comments=p.comments||[]; p.comments.push(c);
-      if(p.authorId&&(!u||p.authorId!==u.id))
-        notify(p.authorId,"تعليق جديد على منشورك",`علّق ${commentAuthor(c)} على منشورك «${p.title}».`);
       expandedComments.add(p.id);
       save(); relayPublishComment("post",p,c); render(); toast("نُشر تعليقك."); }
     else if(kind==="initiative-publish"&&serverMode()){
@@ -3028,10 +3137,9 @@ document.addEventListener("submit", async e=>{
       if(!guestRateOk("comment")) return;
       const i=db.initiatives.find(x=>x.id===id), text=str("text");
       if(!i||!text||!initiativeVisible(i)) return;
-      const u=me(), c={id:++db.seq.comment,userId:u?u.id:null,guestName:u?"":guestName,text,at:new Date().toISOString()};
+      const u=me(), c={id:++db.seq.comment,userId:u?u.id:null,authorKey:myKey(),guestName:u?"":guestName,text,at:new Date().toISOString()};
+      notifyInteraction("initiative",i,"comment",commentAuthor(c),text);
       i.comments=i.comments||[]; i.comments.push(c);
-      if(i.createdBy&&(!u||i.createdBy!==u.id))
-        notify(i.createdBy,"تعليق جديد على مبادرتك",`علّق ${commentAuthor(c)} على مبادرتك «${i.title}».`);
       save(); relayPublishComment("initiative",i,c); render(); toast("نُشر تعليقك."); }
     else if(kind==="initiative-update"){ const i=db.initiatives.find(x=>x.id===id);
       i.updates.push({text:str("text"),by:me().id,at:new Date().toISOString()});
@@ -3434,7 +3542,7 @@ function relayPublishReaction(kind,item){
   if(!item.relayId) item.relayId=(kind==="post"?"rp_":"ri_")+uid()+uid();
   save();
   relayPublish("reaction",{kind,itemRelayId:item.relayId,
-    actor:relayDevice(),value:myReaction(item)});
+    actor:relayDevice(),value:myReaction(item),authorName:relayStr(myDisplayName(),60)});
 }
 const relayPublishInitiative=i=>{ if(!i) return;
   if(!i.relayId) i.relayId="ri_"+uid()+uid(); save();
@@ -3505,8 +3613,10 @@ function relayMerge(ev){
     if(item&&d.relayId&&relayStr(d.text,1000)
        &&!(item.comments||[]).some(c=>c.relayId===d.relayId)
        &&ev.deviceId!==relayDevice()){
+      relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.authorName,lastSeen:ev.at}});
+      notifyInteraction(d.kind,item,"comment",relayStr(d.authorName,60)||"زائر",relayStr(d.text,1000),ev.eventId);
       item.comments=item.comments||[];
-      item.comments.push({id:++db.seq.comment,relayId:d.relayId,userId:null,
+      item.comments.push({id:++db.seq.comment,relayId:d.relayId,userId:null,authorKey,
         guestName:relayStr(d.authorName,60)||"زائر",text:relayStr(d.text,1000),at:d.at||ev.at});
       changed=true;
     }
@@ -3517,9 +3627,46 @@ function relayMerge(ev){
     if(item&&ev.deviceId!==relayDevice()){
       normalizeReactions(item);
       const actor="relay:"+String(d.actor||ev.deviceId).slice(0,60);
-      if(["like","love","support"].includes(d.value)) item.reactions[actor]=d.value;
+      if(["like","love","support"].includes(d.value)){
+        if(item.reactions[actor]!==d.value)
+          notifyInteraction(d.kind,item,"reaction",relayStr(d.authorName,60)||"مستخدم النادي",reactionLabel(d.value),ev.eventId);
+        item.reactions[actor]=d.value;
+      }
       else delete item.reactions[actor];
       normalizeReactions(item); changed=true;
+    }
+  }
+  else if(ev.type==="friend_event"){
+    /* only the addressed device applies it; others ignore */
+    if(d.toDevice&&d.toDevice===relayDevice()&&ev.deviceId!==relayDevice()){
+      relayUpsertMember({deviceId:ev.deviceId,at:ev.at,data:{name:d.fromName,lastSeen:ev.at}});
+      const otherKey=authorKey, mine=myKey();
+      const existing=friendReq(mine,otherKey);
+      if(d.action==="request"){
+        if(!existing&&!isBlockedBetween(mine,otherKey)){
+          db.friendRequests.push({id:++db.seq.friendRequest,from:otherKey,to:mine,
+            fromKey:otherKey,toKey:mine,status:"pending",
+            createdAt:ev.at,updatedAt:ev.at});
+          notifyKey(mine,L("طلب صداقة جديد","Nouvelle demande d'ami"),
+            L(`${relayStr(d.fromName,60)||"مستخدم النادي"} أرسل لك طلب صداقة.`,
+              `${relayStr(d.fromName,60)||"Un utilisateur"} vous a envoyé une demande d'ami.`),
+            {friendFrom:otherKey,dedupeKey:"ev:"+ev.eventId});
+          changed=true;
+        } else if(existing&&existing.status==="pending"&&reqFrom(existing)===mine){
+          existing.status="accepted"; existing.updatedAt=ev.at; changed=true;
+        }
+      } else if(d.action==="accept"){
+        if(existing&&existing.status==="pending"&&reqFrom(existing)===mine){
+          existing.status="accepted"; existing.updatedAt=ev.at;
+          notifyKey(mine,L("قُبل طلب صداقتك","Demande d'ami acceptée"),
+            L(`${relayStr(d.fromName,60)||"مستخدم النادي"} قبل طلب صداقتك — أصبحتما صديقين.`,
+              `${relayStr(d.fromName,60)||"Un utilisateur"} a accepté votre demande.`),
+            {friendFrom:otherKey,dedupeKey:"ev:"+ev.eventId});
+          changed=true;
+        }
+      } else if(["decline","cancel","remove"].includes(d.action)){
+        if(existing){ db.friendRequests=db.friendRequests.filter(x=>x.id!==existing.id); changed=true; }
+      }
     }
   }
   if(changed) save();
@@ -3558,6 +3705,8 @@ function startRelaySync(){
 }
 window.__imcRelay={merge:relayMerge,encrypt:relayEncrypt,decrypt:relayDecrypt,anonName:anonDisplayName,installed:isInstalledApp,myName:myDisplayName,
   publish:relayPublish,presence:relayPresence,topic:RELAY_TOPIC};
+window.__imcSocial={myKey,relationOf,friendButtons,sendFriendRequest,acceptFriendRequest,
+  pendingIncomingCount,unreadNotifCount,notifyInteraction,friendsOfKey,viewPeople,viewNotifications,searchAll,go,relationOf};
 
 /* ---------- Init ---------- */
 document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
