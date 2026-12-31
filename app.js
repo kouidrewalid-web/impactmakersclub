@@ -1,5 +1,6 @@
 "use strict";
-/* messenger-chat-v5: Messenger-style 1-to-1 chat for every registered person.
+/* open-chat-v6: Messenger-style 1-to-1 chat open to ANY person (guest, pending, member, admin) — no account needed.
+   messenger-chat-v5: Messenger-style 1-to-1 chat for every registered person.
    open-publishing-v4: anyone (guest, pending, member, admin) can publish initiatives/posts and like/comment.
    نادي صُنّاع الأثر – Impact Makers Club
    Standalone (no-server) edition. All data lives in this browser's localStorage.
@@ -22,7 +23,7 @@ const I18N = {
     joinTeam:"الانضمام لفريق العمل",propose:"نشر مبادرة",all:"الكل",readMore:"اقرأ المزيد",install:"تثبيت التطبيق",
     search:"بحث",searchPlaceholder:"ابحث عن خبر، نشاط، مبادرة، منشور عضو…",officialNews:"أخبار النادي",memberPosts:"منشورات الأعضاء",
     publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك.",
-    yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب."},
+    yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب.",chatOpen:"المحادثات مفتوحة للجميع — دون حاجة إلى حساب."},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
     initiatives:"Initiatives",gallery:"Galerie",messages:"Messages",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
@@ -32,7 +33,7 @@ const I18N = {
     joinTeam:"Rejoindre l'équipe",propose:"Publier une initiative",all:"Tout",readMore:"Lire la suite",install:"Installer l'app",
     search:"Recherche",searchPlaceholder:"Rechercher une actualité, activité, initiative, publication…",officialNews:"Actualités du club",
     memberPosts:"Publications des membres",publishPost:"Publier",like:"J'aime",comments:"Commentaires",noResults:"Aucun résultat.",
-    yourName:"Votre nom (affiché avec votre publication)",guest:"Visiteur",publishOpen:"Publication ouverte à tous — sans compte."}
+    yourName:"Votre nom (affiché avec votre publication)",guest:"Visiteur",publishOpen:"Publication ouverte à tous — sans compte.",chatOpen:"Messagerie ouverte à tous — sans compte."}
 };
 let lang = localStorage.getItem(LANG_KEY) || "ar";
 const t = k => (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k;
@@ -104,6 +105,7 @@ function seed(){
     ],
     memberPosts:[],
     messages:[],
+    guests:[],
     activities:[
       {id:1,title:"اللقاء التعريفي الافتتاحي لنادي صُنّاع الأثر",category:"meeting",
        startsAt:"2027-01-09T10:00",endsAt:"2027-01-09T12:00",deadline:"2027-01-08T20:00",
@@ -148,6 +150,11 @@ const save = () => { try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); retu
 /* migrate older saved databases */
 if(!Array.isArray(db.memberPosts)) db.memberPosts=[];
 if(!Array.isArray(db.messages)) db.messages=[];
+if(!Array.isArray(db.guests)) db.guests=[];
+/* chat identity keys: "u:<userId>" for accounts, "g:<guestId>" for guests (open-chat-v6) */
+const idKey = v => (typeof v==="number"||/^\d+$/.test(String(v))) ? "u:"+v : String(v);
+db.messages.forEach(m=>{ m.from=idKey(m.from); m.to=idKey(m.to); });
+(db.notifications||[]).forEach(n=>{ if(n.chatFrom!=null) n.chatFrom=idKey(n.chatFrom); });
 db.seq.message = db.seq.message || db.messages.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.seq.memberPost = db.seq.memberPost || db.memberPosts.length;
 db.seq.comment = db.seq.comment || 0;
@@ -174,6 +181,36 @@ function guestId(){
 const actorId = () => { const u=me(); return u?u.id:guestId(); };
 const savedGuestName = () => localStorage.getItem(GUEST_NAME_KEY)||"";
 function rememberGuestName(name){ try{ localStorage.setItem(GUEST_NAME_KEY,name); }catch(e){} }
+/* guest chat profile: stable guest id in this browser + editable display name */
+function ensureGuestProfile(name){
+  name=String(name||savedGuestName()||"").trim().slice(0,60);
+  if(name.length<2) return null;
+  const gid=guestId();
+  let g=(db.guests||[]).find(x=>x.id===gid);
+  if(!g){ g={id:gid,name,createdAt:new Date().toISOString()}; db.guests.push(g); }
+  else if(g.name!==name){ g.name=name; g.updatedAt=new Date().toISOString(); }
+  rememberGuestName(name); save();
+  return g;
+}
+const myChatKey = () => { const u=me(); return u ? "u:"+u.id : "g:"+guestId(); };
+function myIdentity(){
+  const u=me();
+  if(u) return {key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||""};
+  const g=ensureGuestProfile();
+  return g ? {key:"g:"+g.id,kind:"guest",id:g.id,name:g.name} : null;
+}
+function identityByKey(key){
+  key=idKey(key);
+  if(key.startsWith("u:")){ const u=db.users.find(x=>x.id===+key.slice(2));
+    return u?{key,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||""}:null; }
+  if(key.startsWith("g:")){ const g=(db.guests||[]).find(x=>x.id===key.slice(2));
+    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest")}; }
+  return null;
+}
+const allIdentities = () => [
+  ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||""})),
+  ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name}))
+];
 /* author display name for initiatives / member posts / comments (account or guest) */
 const authorNameOf = (accountId, guestName) =>
   accountId ? userName(accountId) : (guestName || t("guest"));
@@ -187,7 +224,7 @@ function readGuestName(str){
   if(me()) return "";
   const name=str("guestName").slice(0,60);
   if(name.length<2){ toast(lang==="fr"?"Écrivez votre nom pour publier.":"اكتب اسمك ليظهر مع منشورك."); return null; }
-  rememberGuestName(name); return name;
+  ensureGuestProfile(name); return name;
 }
 /* simple anti-spam: minimum interval between guest posts / comments in this browser */
 function guestRateOk(kind){
@@ -634,52 +671,74 @@ function viewGallery(){
   }).join("")}</div>`;
 }
 
-/* ---------- Messenger: 1-to-1 chat for every registered person ---------- */
+/* ---------- Messenger: 1-to-1 chat open to ANY person (open-chat-v6) ---------- */
 const chatMsgs = (a,b) => (db.messages||[])
   .filter(m=>(m.from===a&&m.to===b)||(m.from===b&&m.to===a))
   .sort((x,y)=>new Date(x.at)-new Date(y.at) || x.id-y.id);
-const unreadFrom = (meId,otherId) => (db.messages||[]).filter(m=>m.from===otherId&&m.to===meId&&!m.read).length;
-function unreadChatCount(){ const u=me(); if(!u) return 0;
-  return (db.messages||[]).filter(m=>m.to===u.id&&!m.read).length; }
-const roleBadge = u => u.role==="admin"
+const unreadFrom = (meKey,otherKey) => (db.messages||[]).filter(m=>m.from===otherKey&&m.to===meKey&&!m.read).length;
+function unreadChatCount(){ const k=myChatKey();
+  return (db.messages||[]).filter(m=>m.to===k&&!m.read).length; }
+const roleBadge = x => x.kind==="guest"
+  ? `<span class="tag">${icon("user","ic-sm")} ${esc(t("guest"))}</span>`
+  : x.role==="admin"
   ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
-  : u.status==="pending" ? `<span class="tag">${lang==="fr"?"En attente":"بانتظار القبول"}</span>`
+  : x.status==="pending" ? `<span class="tag">${lang==="fr"?"En attente":"بانتظار القبول"}</span>`
   : `<span class="tag">${lang==="fr"?"Membre":"عضو"}</span>`;
 const fmtTime = iso => new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ",
   {hour:"2-digit",minute:"2-digit"}).format(new Date(iso));
 const fmtDay = iso => new Intl.DateTimeFormat(lang==="fr"?"fr-DZ":"ar-DZ",
   {weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date(iso));
 const sameDay = (a,b) => new Date(a).toDateString()===new Date(b).toDateString();
-function chatGuestPrompt(){
+function guestChatSetup(){
   return `<h2 class="section">${icon("chat")} ${esc(t("messages"))}</h2>
-  <div class="empty">${icon("chat","ic-lg")}<br>
-  ${lang==="fr"?"Connectez-vous pour utiliser la messagerie et discuter avec les personnes inscrites au club."
-              :"سجّل دخولك لاستعمال المحادثات والدردشة مع الأشخاص المسجلين في النادي."}<br><br>
-  <button class="btn btn-gold" data-nav="account">${esc(t("login"))}</button></div>`;
+  <p class="meta" style="margin:-6px 0 14px">${icon("chat","ic-sm")} ${esc(t("chatOpen"))}</p>
+  <section class="card form-card" style="max-width:520px">
+    <h3>${icon("chat","ic-sm")} ${lang==="fr"?"Discuter sans compte":"الدردشة دون حساب"}</h3>
+    <p class="meta">${lang==="fr"
+      ?"Choisissez le nom qui s'affichera dans vos conversations. Aucun mot de passe, aucun compte — vous pourrez ensuite discuter avec toute personne, inscrite ou visiteuse."
+      :"اختر الاسم الذي سيظهر في محادثاتك. دون كلمة مرور ودون حساب — وبعدها تستطيع مراسلة أي شخص، مسجلًا كان أو زائرًا."}</p>
+    <form data-form="guest-chat-name">
+      <div class="field"><label>${lang==="fr"?"Votre nom":"اسمك"}</label>
+        <input name="guestName" required minlength="2" maxlength="60" autocomplete="name" value="${esc(savedGuestName())}"></div>
+      <button class="btn btn-gold" style="width:100%">${icon("chat","ic-sm")} ${lang==="fr"?"Commencer à discuter":"ابدأ المحادثة"}</button>
+    </form>
+    <p class="meta" style="margin-top:10px">${lang==="fr"
+      ?"Vous avez déjà un compte ?":"لديك حساب أصلًا؟"} <button class="btn btn-ghost btn-sm" data-nav="account">${esc(t("login"))}</button></p>
+  </section>`;
+}
+function chatIdentityBar(mine){
+  if(mine.kind!=="guest") return `<p class="meta" style="margin:-6px 0 14px">${icon("chat","ic-sm")} ${esc(t("chatOpen"))}</p>`;
+  return `<div class="chat-identity">
+    <span class="avatar">${esc(initials(mine.name))}</span>
+    <span class="chat-identity-main"><strong>${esc(mine.name)}</strong>
+      <span class="meta">${esc(t("chatOpen"))}</span></span>
+    ${roleBadge(mine)}
+    <button class="btn btn-ghost btn-sm" data-action="guest-name-edit">${icon("edit","ic-sm")} ${lang==="fr"?"Changer de nom":"تغيير الاسم"}</button>
+  </div>`;
 }
 function contactsHtml(query){
-  const u=me(); if(!u) return "";
+  const mine=myIdentity(); if(!mine) return "";
   const q=normalizeAr(query||"");
-  const rows=db.users.filter(x=>x.id!==u.id)
+  const rows=allIdentities().filter(x=>x.key!==mine.key)
     .filter(x=>!q||normalizeAr(x.name).includes(q)||normalizeAr(x.wilaya||"").includes(q))
-    .map(x=>{ const ms=chatMsgs(u.id,x.id); return {x,last:ms[ms.length-1]||null,unread:unreadFrom(u.id,x.id)}; })
+    .map(x=>{ const ms=chatMsgs(mine.key,x.key); return {x,last:ms[ms.length-1]||null,unread:unreadFrom(mine.key,x.key)}; })
     .sort((a,b)=>{
       if(a.last&&b.last) return new Date(b.last.at)-new Date(a.last.at);
       if(a.last) return -1; if(b.last) return 1;
       return a.x.name.localeCompare(b.x.name,"ar"); });
   if(!rows.length) return `<div class="empty">${icon("users","ic-lg")}<br>${
-    db.users.length<=1
-      ? (lang==="fr"?"Aucune autre personne inscrite pour le moment. Les personnes inscrites apparaîtront ici pour discuter avec elles."
-                    :"لا يوجد أشخاص مسجلون آخرون بعد. سيظهر هنا كل شخص يسجّل في التطبيق لتتمكن من مراسلته.")
+    allIdentities().length<=1
+      ? (lang==="fr"?"Aucune autre personne pour le moment. Toute personne, inscrite ou visiteuse, apparaîtra ici pour discuter avec elle."
+                    :"لا يوجد أشخاص آخرون بعد. سيظهر هنا كل شخص، مسجلًا كان أو زائرًا، لتتمكن من مراسلته.")
       : (lang==="fr"?"Aucun contact ne correspond à votre recherche.":"لا جهة اتصال مطابقة لبحثك.")}</div>`;
   return `<div class="chat-list">${rows.map(({x,last,unread})=>`
-    <button class="chat-row ${unread?"unread":""}" data-nav="chat" data-arg="${x.id}">
+    <button class="chat-row ${unread?"unread":""}" data-nav="chat" data-arg="${esc(x.key)}">
       <span class="avatar">${esc(initials(x.name))}</span>
       <span class="chat-row-main">
         <span class="chat-row-top"><strong>${esc(x.name)}</strong>${roleBadge(x)}
           ${last?`<span class="chat-time">${sameDay(last.at,new Date().toISOString())?fmtTime(last.at):fmtDay(last.at)}</span>`:""}</span>
         <span class="chat-preview">${last
-          ? esc((last.from===u.id?(lang==="fr"?"Vous : ":"أنت: "):"")+last.text)
+          ? esc((last.from===mine.key?(lang==="fr"?"Vous : ":"أنت: "):"")+last.text)
           : (lang==="fr"?"Commencer la conversation":"ابدأ المحادثة")}</span>
       </span>
       ${unread?`<span class="chat-unread">${unread>99?"99+":unread}</span>`:""}
@@ -687,69 +746,76 @@ function contactsHtml(query){
 }
 let contactQuery="";
 function viewMessages(){
-  const u=me(); if(!u) return chatGuestPrompt();
+  const mine=myIdentity(); if(!mine) return guestChatSetup();
   return `<h2 class="section">${icon("chat")} ${esc(t("messages"))}</h2>
+  ${chatIdentityBar(mine)}
   <div class="search-box">${icon("search")}
     <input id="contactSearch" type="search" autocomplete="off" value="${esc(contactQuery)}"
-      placeholder="${lang==="fr"?"Rechercher une personne inscrite…":"ابحث عن شخص مسجل…"}" aria-label="${esc(t("search"))}">
+      placeholder="${lang==="fr"?"Rechercher une personne…":"ابحث عن أي شخص…"}" aria-label="${esc(t("search"))}">
   </div>
   <div id="contactsList">${contactsHtml(contactQuery)}</div>`;
 }
 function viewChatThread(){
-  const u=me(); if(!u) return chatGuestPrompt();
-  const other=db.users.find(x=>x.id===routeArg);
-  if(!other||other.id===u.id) return `<div class="empty">${icon("chat","ic-lg")}<br>${
+  const mine=myIdentity(); if(!mine) return guestChatSetup();
+  const other=identityByKey(routeArg);
+  if(!other||other.key===mine.key) return `<div class="empty">${icon("chat","ic-lg")}<br>${
     lang==="fr"?"Conversation introuvable.":"المحادثة غير موجودة."}<br><br>
     <button class="btn btn-gold" data-nav="messages">${esc(t("messages"))}</button></div>`;
   let changed=false;
-  (db.messages||[]).forEach(m=>{ if(m.from===other.id&&m.to===u.id&&!m.read){ m.read=true; changed=true; } });
+  (db.messages||[]).forEach(m=>{ if(m.from===other.key&&m.to===mine.key&&!m.read){ m.read=true; changed=true; } });
   if(changed) save();
-  const ms=chatMsgs(u.id,other.id);
+  const ms=chatMsgs(mine.key,other.key);
   let lastDay="";
   const bubbles=ms.map(m=>{
     const sep=sameDay(m.at,lastDay)?"":`<div class="chat-day"><span>${esc(fmtDay(m.at))}</span></div>`;
     lastDay=m.at;
-    return sep+`<div class="bubble-row ${m.from===u.id?"mine":"theirs"}">
+    return sep+`<div class="bubble-row ${m.from===mine.key?"mine":"theirs"}">
       <div class="bubble">${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}</span></div></div>`;
   }).join("");
+  const sub = other.kind==="guest" ? esc(t("guest"))
+    : `${other.wilaya?esc(other.wilaya)+" • ":""}${other.role==="admin"?(lang==="fr"?"Admin du club":"مسؤول النادي"):(lang==="fr"?"Personne inscrite":"شخص مسجل في النادي")}`;
   return `<section class="chat-wrap">
     <div class="chat-head">
       <button class="icon-btn chat-back" data-nav="messages" aria-label="${esc(t("messages"))}">${icon("back")}</button>
       <span class="avatar">${esc(initials(other.name))}</span>
       <div class="chat-head-main"><strong>${esc(other.name)}</strong>
-        <span class="meta">${other.wilaya?esc(other.wilaya)+" • ":""}${other.role==="admin"?(lang==="fr"?"Admin du club":"مسؤول النادي"):(lang==="fr"?"Personne inscrite":"شخص مسجل في النادي")}</span></div>
+        <span class="meta">${sub}</span></div>
       ${roleBadge(other)}
     </div>
     <div class="chat-thread" id="chatThread">
       ${ms.length?bubbles:`<div class="empty" style="border:0;background:transparent">${icon("chat","ic-lg")}<br>${
         lang==="fr"?"Aucun message pour le moment — écrivez le premier message.":"لا رسائل بعد — اكتب أول رسالة لبدء المحادثة."}</div>`}
     </div>
-    <form class="chat-send" data-form="chat-send" data-id="${other.id}">
+    <form class="chat-send" data-form="chat-send" data-id="${esc(other.key)}">
       <input name="text" required maxlength="1000" autocomplete="off"
         placeholder="${lang==="fr"?"Écrire un message…":"اكتب رسالة…"}" aria-label="${lang==="fr"?"Message":"الرسالة"}">
       <button class="btn btn-gold chat-send-btn" aria-label="${lang==="fr"?"Envoyer":"إرسال"}">${icon("send")}</button>
     </form>
   </section>`;
 }
-function sendChatMessage(otherId,text){
-  const u=me(); if(!u) return false;
-  const other=db.users.find(x=>x.id===otherId);
-  if(!other||other.id===u.id) return false;
+function sendChatMessage(otherKey,text){
+  const mine=myIdentity();
+  if(!mine){ toast(lang==="fr"?"Choisissez d'abord votre nom pour discuter.":"اختر اسمك أولًا لبدء المحادثة."); return false; }
+  const other=identityByKey(otherKey);
+  if(!other||other.key===mine.key) return false;
   text=String(text||"").trim().slice(0,1000);
   if(!text) return false;
-  const mine=(db.messages||[]).filter(m=>m.from===u.id);
-  const last=mine[mine.length-1];
+  const sent=(db.messages||[]).filter(m=>m.from===mine.key);
+  const last=sent[sent.length-1];
   if(last && Date.now()-new Date(last.at).getTime()<800){
     toast(lang==="fr"?"Veuillez patienter un instant avant d'envoyer un autre message."
                      :"انتظر لحظة قبل إرسال رسالة أخرى."); return false; }
-  db.messages.push({id:++db.seq.message,from:u.id,to:other.id,text,
+  db.messages.push({id:++db.seq.message,from:mine.key,to:other.key,text,
     at:new Date().toISOString(),read:false});
-  /* one coalesced unread notification per sender */
-  const existing=db.notifications.find(n=>n.userId===other.id&&n.chatFrom===u.id&&!n.readBy.includes(other.id));
-  if(existing){ existing.body=text.slice(0,140); existing.createdAt=new Date().toISOString(); }
-  else notify(other.id,
-    lang==="fr"?`Nouveau message de ${u.name}`:`رسالة جديدة من ${u.name}`,
-    text.slice(0,140),{chatFrom:u.id});
+  /* registered recipients also get a coalesced in-app notification;
+     guest recipients see the unread badge when they return */
+  if(other.kind==="user"){
+    const existing=db.notifications.find(n=>n.userId===other.id&&n.chatFrom===mine.key&&!n.readBy.includes(other.id));
+    if(existing){ existing.body=text.slice(0,140); existing.createdAt=new Date().toISOString(); }
+    else notify(other.id,
+      lang==="fr"?`Nouveau message de ${mine.name}`:`رسالة جديدة من ${mine.name}`,
+      text.slice(0,140),{chatFrom:mine.key});
+  }
   save(); render();
   const input=document.querySelector('.chat-send input[name="text"]');
   if(input) input.focus();
@@ -1075,7 +1141,7 @@ function adminSettings(){
 /* ---------- Events ---------- */
 document.addEventListener("click", e=>{
   const nav=e.target.closest("[data-nav]");
-  if(nav){ go(nav.dataset.nav, nav.dataset.arg?+nav.dataset.arg:null); return; }
+  if(nav){ const raw=nav.dataset.arg; go(nav.dataset.nav, raw?(/^-?\d+$/.test(raw)?+raw:raw):null); return; }
   if(e.target.closest("[data-close-modal]")){ closeModal(); return; }
   const chip=e.target.closest("[data-filter]");
   if(chip){ activityFilter=chip.dataset.filter; render(); return; }
@@ -1128,6 +1194,12 @@ document.addEventListener("click", e=>{
       ${field("نص التحديث",area("text","",4))}
       ${field("نسبة التقدم الجديدة % (اختياري)",inp("progress","","type=number min=0 max=100"))}
       <button class="btn btn-gold">نشر التحديث</button></form>`); break;
+    case "guest-name-edit": openModal(`<h3>${icon("edit","ic-sm")} ${lang==="fr"?"Changer de nom":"تغيير الاسم"}</h3>
+      <p class="meta">${lang==="fr"?"Votre nouveau nom s'affichera dans vos conversations.":"سيظهر اسمك الجديد في محادثاتك."}</p>
+      <form data-form="guest-chat-name">
+        <div class="field"><label>${lang==="fr"?"Votre nom":"اسمك"}</label>
+          <input name="guestName" required minlength="2" maxlength="60" autocomplete="name" value="${esc(savedGuestName())}"></div>
+        <button class="btn btn-gold" style="width:100%">${lang==="fr"?"Enregistrer":"حفظ"}</button></form>`); break;
     case "logout": db.sessionUserId=null; save(); go("home"); toast("تم تسجيل الخروج."); break;
     case "mark-read": { const u=me();
       db.notifications.forEach(n=>{ if((n.audience==="all"||n.userId===u.id)&&!n.readBy.includes(u.id)) n.readBy.push(u.id); });
@@ -1175,7 +1247,12 @@ document.addEventListener("submit", async e=>{
   const fd=new FormData(form), kind=form.dataset.form, id=+form.dataset.id||null;
   const num=k=>+(fd.get(k)||0), str=k=>(fd.get(k)||"").toString().trim();
   try{
-    if(kind==="chat-send"){ sendChatMessage(id,str("text")); }
+    if(kind==="chat-send"){ sendChatMessage(form.dataset.id,str("text")); }
+    else if(kind==="guest-chat-name"){
+      const name=str("guestName").slice(0,60);
+      if(name.length<2) return toast(lang==="fr"?"Écrivez votre nom pour discuter.":"اكتب اسمك لبدء المحادثة.");
+      ensureGuestProfile(name); closeModal(); go("messages");
+      toast(lang==="fr"?`Bienvenue ${name} — la messagerie est ouverte à tous.`:`مرحبًا ${name} — المحادثات مفتوحة للجميع.`); }
     else if(kind==="register") await doRegister(fd);
     else if(kind==="login") await doLogin(fd);
     else if(kind==="profile"){ const u=me();
