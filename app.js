@@ -247,6 +247,13 @@ const idKey = v => (typeof v==="number"||/^\d+$/.test(String(v))) ? "u:"+v : Str
 db.messages.forEach(m=>{ m.from=idKey(m.from); m.to=idKey(m.to); });
 (db.notifications||[]).forEach(n=>{ if(n.chatFrom!=null) n.chatFrom=idKey(n.chatFrom); });
 db.seq.message = db.seq.message || db.messages.reduce((m,x)=>Math.max(m,x.id||0),0);
+/* regression-fix-v26: sanitize possibly-corrupt records so one bad
+   record can never break rendering, chat or posts */
+db.groups=db.groups.filter(g=>g&&g.relayId).map(g=>({...g,name:String(g.name||"مجموعة"),
+  members:Array.isArray(g.members)?g.members.filter(m=>m&&(m.identityKey||m.key)):[]}));
+db.groupMessages=db.groupMessages.filter(m=>m&&m.groupId&&typeof m.text==="string");
+db.messages=db.messages.filter(m=>m&&typeof m.text==="string");
+db.memberPosts=db.memberPosts.filter(p=>p&&typeof p.body==="string");
 db.seq.group=db.seq.group||db.groups.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.seq.groupMessage=db.seq.groupMessage||db.groupMessages.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.seq.memberPost = db.seq.memberPost || db.memberPosts.length;
@@ -477,7 +484,10 @@ function render(){
     gallery:viewGallery,messages:viewMessages,chat:viewChatThread,groupchat:viewGroupThread,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
     wall:viewWall,people:viewPeople,profile:viewProfile,tasbih:viewTasbih,more:viewMore,adhan:viewAdhan,
     activity:viewActivityDetail,initiative:viewInitiativeDetail,post:viewPostDetail,memberpost:viewMemberPostDetail};
-  v.innerHTML=(views[route]||viewHome)() + ((route==="chat"||route==="groupchat")?"":footerHtml());
+  try{ v.innerHTML=(views[route]||viewHome)() + ((route==="chat"||route==="groupchat")?"":footerHtml()); }
+  catch(e){ console.error("render",route,e);
+    try{ v.innerHTML=viewHome()+footerHtml(); }
+    catch(e2){ v.innerHTML='<div class="empty">حدث خطأ في العرض — أعد فتح التطبيق.</div>'; } }
   if(route==="chat"||route==="groupchat"){ renderNav(); /* opening a thread marks messages read: refresh unread badge */
     const th=document.getElementById("chatThread"); if(th) th.scrollTop=th.scrollHeight; }
   document.querySelectorAll(".logo-img").forEach(img=>{ if(!img.src) img.src=window.IMC_LOGO; });
@@ -3552,7 +3562,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
 /* ---------- chat-sync-v21 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
-const APP_VERSION="imc-v25"; /* group-chat-v25 */
+const APP_VERSION="imc-v26"; /* regression-fix-v26 */
 let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
@@ -4039,7 +4049,11 @@ async function relayFlush(){
       relaySeen.add(ev.eventId); relayQueue.shift(); relayOnline=true; relayLastSync=Date.now();
     } else {
       ev.tries=(ev.tries||0)+1; relayOnline=false;
-      if(ev.tries>=8){ relayQueue.shift(); } else break; /* keep for retry, stop this round */
+      relayQueue.shift();
+      /* regression-fix-v26: a failing head event must not block posts/chat
+         behind it — rotate it to the back, drop after 12 tries */
+      if(ev.tries<12) relayQueue.push(ev);
+      if(relayQueue.length&&relayQueue.every(x=>(x.tries||0)>=1)) break;
     }
     relaySaveOutbox();
   } }catch(e){ relayOnline=false; }
@@ -4163,7 +4177,13 @@ function relayUpsertMember(ev){
 }
 function relayMerge(ev){
   if(!ev||ev.v!==1||!ev.eventId||relaySeen.has(ev.eventId)) return false;
-  relaySeen.add(ev.eventId);
+  /* regression-fix-v26: mark seen only AFTER successful handling (below),
+     and never let one bad event throw into the poll loop */
+  try{ return relayMergeInner(ev); }
+  catch(e){ console.error("relayMerge",ev.type,e); return false; }
+  finally{ relaySeen.add(ev.eventId); relaySaveSeen(); }
+}
+function relayMergeInner(ev){
   const d=ev.data||{}; let changed=false;
   const authorKey="g:relay_"+String(ev.deviceId||"").replace(/[^A-Za-z0-9_-]/g,"").slice(0,40);
   if(ev.type==="member_presence"){ changed=relayUpsertMember(ev); }
@@ -4366,8 +4386,14 @@ async function relayPollOne(base){
     return {ok:true,changed,maxT};
   } finally{ clearTimeout(t); }
 }
+let relayPollAttemptAt=0;
 async function relayPoll(){
   if(!relayEnabled()) return false;
+  relayPollAttemptAt=Date.now();
+  try{ return await relayPollInner(); }
+  catch(e){ console.error("relayPoll",e); relayOnline=false; updateServerIndicator(); return false; }
+}
+async function relayPollInner(){
   const results=await Promise.allSettled(RELAY_HTTP.map(relayPollOne));
   const ok=results.filter(r=>r.status==="fulfilled").map(r=>r.value);
   relayOkCount=ok.length+(relayMqttReady?1:0);
@@ -4402,7 +4428,19 @@ async function relayResyncNow(){
 }
 async function startRelaySync(){
   if(!relayEnabled()) return;
+  /* regression-fix-v26 self-heal (once): events lost by older versions
+     (marked seen before merge / poisoned outbox) are re-fetched from the
+     relay cache and re-merged; dedupe by relayId prevents duplicates */
+  try{ if(localStorage.getItem("imc_selfheal_v26")!=="1"){
+    localStorage.setItem("imc_selfheal_v26","1");
+    relaySeen.clear(); relaySaveSeen(); relayLastPoll=0;
+    localStorage.removeItem("imc_relay_rebroadcast");
+    relayQueue=relayQueue.filter(ev=>ev&&ev.type&&ev.data); relaySaveOutbox();
+  } }catch(e){}
   relayMqttConnect();
+  /* watchdog: if the poll loop ever dies, restart sync automatically */
+  setInterval(()=>{ if(!document.hidden&&Date.now()-relayPollAttemptAt>45000){
+    relayPoll(); relayFlush(); if(!relayMqtt) relayMqttConnect(); } },30000);
   await chatIdentityRefresh().catch(()=>{}); /* identity+key ready BEFORE polling */
   relayPresence(true);
   relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); flushPendingChat(); retryChatEvents(); resendUnackedChat(); });
