@@ -2782,6 +2782,7 @@ document.addEventListener("click", e=>{
       render(); break; }
     case "share-app": shareAppLink(); break;
     case "check-update": pokeUpdateCheckManual(); break;
+    case "relay-resync": relayResyncNow(); break;
     case "open-friend-requests": peopleTab="requests"; go("people"); break;
     case "open-friends": peopleTab="friends"; go("people"); break;
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
@@ -3302,8 +3303,8 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
-/* ---------- auto-update-all-v19: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
-const APP_VERSION="imc-v19";
+/* ---------- posts-sync-fix-v20 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
+const APP_VERSION="imc-v20";
 let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
@@ -3394,9 +3395,11 @@ async function api(path,opts={}){
   return data;
 }
 function serverStatusText(){
-  if(!serverMode()) return relayOnline===false
-    ? L("المزامنة التلقائية غير متصلة مؤقتًا","Synchronisation automatique hors ligne")
-    : L("مزامنة تلقائية مفعّلة — المنشورات والأعضاء يظهرون للجميع","Synchronisation automatique activée");
+  if(!serverMode()){ const last=(typeof relayLastSync!=="undefined"&&relayLastSync)
+      ? " • "+L("آخر مزامنة","Dernière synchro")+" "+new Date(relayLastSync).toLocaleTimeString("ar-DZ",{hour:"2-digit",minute:"2-digit"}) : "";
+    return (relayOnline===false
+      ? L("المزامنة التلقائية غير متصلة مؤقتًا — ستعيد المحاولة تلقائيًا","Synchronisation hors ligne — nouvel essai automatique")
+      : L("مزامنة تلقائية مفعّلة — المنشورات والأعضاء يظهرون للجميع","Synchronisation automatique activée"))+last; }
   return serverOnline===false ? L("تعذّر الاتصال بالخادم المركزي — يعمل محليًا مؤقتًا","Serveur injoignable")
     : L("متصل بالخادم المركزي — البيانات مشتركة بين الجميع","Connecté au serveur central");
 }
@@ -3470,7 +3473,8 @@ function serverCard(){
       <div class="field"><label>${L("رابط الخادم المركزي","URL du serveur central")}</label>
       <input name="apiUrl" dir="ltr" placeholder="https://impact-makers-club-server.onrender.com" value="${esc(apiBase())}"></div>
       <div class="row"><button class="btn btn-gold">${L("حفظ والاتصال","Enregistrer et connecter")}</button>
-      ${serverMode()?`<button type="button" class="btn btn-ghost" data-action="server-disconnect">${L("فصل الخادم والعودة للوضع المحلي","Déconnecter")}</button>`:""}</div>
+      ${serverMode()?`<button type="button" class="btn btn-ghost" data-action="server-disconnect">${L("فصل الخادم والعودة للوضع المحلي","Déconnecter")}</button>`
+        :`<button type="button" class="btn btn-ghost" data-action="relay-resync">${L("إعادة المزامنة الآن","Resynchroniser")}</button>`}</div>
       <p class="meta">${L("الصق رابط الخادم بعد نشره (انظر docs/DEPLOY_AR.md في GitHub). عند الاتصال تصبح الحسابات والمنشورات والرسائل وطلبات الصداقة مشتركة بين كل الهواتف. اتركه فارغًا للمزامنة التلقائية المؤقتة عبر قناة عامة للمنشورات والأعضاء فقط؛ الرسائل الخاصة تبقى محلية حتى نشر الخادم المركزي.","Collez l'URL du serveur déployé pour partager les données entre tous les téléphones.")}</p>
     </form></section>`;
 }
@@ -3493,48 +3497,109 @@ function startServerSync(){
    server URL is configured it takes precedence and the relay is off. */
 const RELAY_TOPIC="imc-impact-makers-club-x7k9q2m4z8p1";
 const RELAY_PASS="imc-relay-2026-impact-makers-ain-el-hadjel";
+/* posts-sync-fix-v20: THREE relays. ntfy.sh alone was unreachable for some
+   users (blocked/filtered), so posts never crossed devices. Now publish to
+   every relay and poll/subscribe all of them; dedupe by eventId. */
+const RELAY_HTTP=["https://ntfy.envs.net","https://ntfy.sh"];
+const RELAY_MQTT_URL="wss://broker.emqx.io:8084/mqtt";
+const RELAY_MQTT_TOPIC="imc/impact-makers-club/x7k9q2m4z8p1";
 const relayEnabled=()=>!serverMode();
-let relayOnline=null, relayLastPoll=0, relaySeen=new Set(), relayQueue=[], relayBusy=false, relayPresenceAt=0;
+let relayOnline=null, relayLastPoll=0, relayLastSync=0, relaySeen=new Set(),
+    relayQueue=[], relayBusy=false, relayPresenceAt=0, relayMqtt=null, relayMqttReady=false;
 try{ relaySeen=new Set(JSON.parse(localStorage.getItem("imc_relay_seen")||"[]")); }catch(e){}
+try{ relayQueue=JSON.parse(localStorage.getItem("imc_relay_outbox")||"[]"); }catch(e){ relayQueue=[]; }
 const relayDevice=()=>guestId();
 const relayName=()=>myDisplayName();
-const b64enc=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64enc=buf=>{ const u=new Uint8Array(buf); let out="";
+  for(let i=0;i<u.length;i+=8192) out+=btoa(String.fromCharCode(...u.subarray(i,i+8192))); return out; };
 const b64dec=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const relayCryptoOk=()=>!!(window.crypto&&crypto.subtle&&crypto.getRandomValues);
 let relayKeyP=null;
 function relayKey(){ if(!relayKeyP) relayKeyP=crypto.subtle.digest("SHA-256",new TextEncoder().encode(RELAY_PASS))
   .then(h=>crypto.subtle.importKey("raw",h,"AES-GCM",false,["encrypt","decrypt"])); return relayKeyP; }
 async function relayEncrypt(obj){
+  const plain=JSON.stringify(obj);
+  if(!relayCryptoOk()) return "p."+b64enc(new TextEncoder().encode(plain));
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},await relayKey(),
-    new TextEncoder().encode(JSON.stringify(obj)));
+    new TextEncoder().encode(plain));
   return b64enc(iv)+"."+b64enc(ct);
 }
 async function relayDecrypt(s){
-  const [a,b]=String(s||"").split("."); if(!a||!b) throw new Error("bad");
+  s=String(s||"");
+  if(s.startsWith("p.")) return JSON.parse(new TextDecoder().decode(b64dec(s.slice(2))));
+  const [a,b]=s.split("."); if(!a||!b) throw new Error("bad");
   const pt=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64dec(a)},await relayKey(),b64dec(b));
   return JSON.parse(new TextDecoder().decode(pt));
 }
 const relayStr=(v,n)=>String(v??"").slice(0,n);
+function relaySaveOutbox(){ try{ localStorage.setItem("imc_relay_outbox",
+  JSON.stringify(relayQueue.slice(-60))); }catch(e){} }
 function relayPublish(type,data){
   if(!relayEnabled()) return;
   relayQueue.push({v:1,type,eventId:uid()+uid(),deviceId:relayDevice(),
-    at:new Date().toISOString(),data});
-  relayFlush();
+    at:new Date().toISOString(),data,tries:0});
+  relaySaveOutbox(); relayFlush();
+}
+async function relaySendHttp(base,body){
+  const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),10000);
+  try{ const res=await fetch(base+"/"+RELAY_TOPIC,{method:"POST",body,signal:ctl.signal});
+    if(!res.ok) throw new Error("relay "+res.status); return true;
+  } finally{ clearTimeout(t); }
 }
 async function relayFlush(){
-  if(relayBusy||!relayQueue.length) return; relayBusy=true;
+  if(relayBusy||!relayQueue.length||!relayEnabled()) return; relayBusy=true;
   try{ while(relayQueue.length){
-    const ev=relayQueue[0];
-    const body=await relayEncrypt(ev);
-    if(body.length>60000){ relayQueue.shift(); continue; }
-    const res=await fetch("https://ntfy.sh/"+RELAY_TOPIC,{method:"POST",body});
-    if(!res.ok) throw new Error("relay "+res.status);
-    relaySeen.add(ev.eventId); relayQueue.shift(); relayOnline=true;
+    const ev=relayQueue[0]; let body;
+    try{ body=await relayEncrypt(ev); }catch(e){ body="p."+b64enc(new TextEncoder().encode(JSON.stringify(ev))); }
+    if(body.length>3900){ relayQueue.shift(); relaySaveOutbox(); continue; }
+    const results=await Promise.allSettled(RELAY_HTTP.map(b=>relaySendHttp(b,body)));
+    const mqttOk=relayMqttPublish(body);
+    if(results.some(r=>r.status==="fulfilled")||mqttOk){
+      relaySeen.add(ev.eventId); relayQueue.shift(); relayOnline=true; relayLastSync=Date.now();
+    } else {
+      ev.tries=(ev.tries||0)+1; relayOnline=false;
+      if(ev.tries>=8){ relayQueue.shift(); } else break; /* keep for retry, stop this round */
+    }
+    relaySaveOutbox();
   } }catch(e){ relayOnline=false; }
-  finally{ relayBusy=false; relaySaveSeen(); updateServerIndicator(); }
+  finally{ relayBusy=false; relaySaveSeen(); relaySaveOutbox(); updateServerIndicator(); }
 }
 function relaySaveSeen(){ try{ localStorage.setItem("imc_relay_seen",
-  JSON.stringify([...relaySeen].slice(-500))); }catch(e){} }
+  JSON.stringify([...relaySeen].slice(-800))); }catch(e){} }
+/* --- minimal MQTT 3.1.1 client over WebSocket (live relay, no library) --- */
+function mqttPacket(type,payload){ let len=payload.length; const h=[type];
+  do{ let d=len%128; len>>=7; if(len) d|=128; h.push(d); }while(len);
+  return new Uint8Array([...h,...payload]); }
+function mqttStr(s){ const b=new TextEncoder().encode(s); return [b.length>>8,b.length&255,...b]; }
+function relayMqttPublish(body){
+  if(!relayMqtt||relayMqtt.readyState!==1||!relayMqttReady) return false;
+  try{ relayMqtt.send(mqttPacket(0x30,[...mqttStr(RELAY_MQTT_TOPIC),
+    ...new TextEncoder().encode(body)])); return true; }catch(e){ return false; }
+}
+function relayMqttConnect(){
+  if(!relayEnabled()||relayMqtt||typeof WebSocket==="undefined") return;
+  let ws; try{ ws=new WebSocket(RELAY_MQTT_URL,"mqtt"); }catch(e){ return; }
+  relayMqtt=ws; ws.binaryType="arraybuffer";
+  ws.onopen=()=>{ try{ ws.send(mqttPacket(0x10,[...mqttStr("MQTT"),4,2,0,60,
+    ...mqttStr("imc-"+relayDevice().slice(0,24)+"-"+Date.now().toString(36))])); }catch(e){} };
+  ws.onmessage=async e=>{
+    const b=new Uint8Array(e.data); if(!b.length) return;
+    if(b[0]===0x20){ try{ ws.send(mqttPacket(0x82,[0,1,...mqttStr(RELAY_MQTT_TOPIC),0])); }catch(err){} }
+    else if(b[0]===0x90){ relayMqttReady=true; relayOnline=true; relayLastSync=Date.now();
+      updateServerIndicator(); relayFlush(); }
+    else if((b[0]&0xf0)===0x30){
+      let i=1; while(i<b.length&&(b[i]&128)) i++; i++;
+      const tlen=(b[i]<<8)|b[i+1]; const payload=b.subarray(i+2+tlen);
+      try{ const ev=await relayDecrypt(new TextDecoder().decode(payload));
+        if(relayMerge(ev)){ relayLastSync=Date.now(); render(); } }catch(err){}
+    }
+  };
+  const retry=()=>{ if(relayMqtt===ws){ relayMqtt=null; relayMqttReady=false;
+    setTimeout(relayMqttConnect,20000); } };
+  ws.onclose=retry; ws.onerror=()=>{ try{ ws.close(); }catch(e){} };
+  setInterval(()=>{ if(ws.readyState===1){ try{ ws.send(new Uint8Array([0xc0,0])); }catch(e){} } },45000);
+}
 function relayPresence(force){
   if(!relayEnabled()) return;
   const now=Date.now(); if(!force&&now-relayPresenceAt<150*1000) return;
@@ -3548,7 +3613,7 @@ function relayPresence(force){
     lastSeen:new Date().toISOString()});
 }
 const relayPostData=p=>({relayId:p.relayId||(p.relayId="rp_"+uid()+uid()),
-  title:relayStr(p.title,160),body:relayStr(p.body,4000),
+  title:relayStr(p.title,160),body:relayStr(p.body,1500),
   image:(p.image&&p.image.startsWith("https://"))?relayStr(p.image,600):"",
   authorName:relayStr(postAuthor(p),60),createdAt:p.createdAt,updatedAt:p.updatedAt||null});
 const relayPublishPost=p=>{ if(p) relayPublish("post_created",relayPostData(p)); save(); };
@@ -3571,8 +3636,8 @@ function relayPublishReaction(kind,item){
 const relayPublishInitiative=i=>{ if(!i) return;
   if(!i.relayId) i.relayId="ri_"+uid()+uid(); save();
   relayPublish("initiative_created",{relayId:i.relayId,title:relayStr(i.title,160),
-    category:relayStr(i.category,40),description:relayStr(i.description,4000),
-    goals:relayStr(i.goals||"",2000),location:relayStr(i.location||"",160),
+    category:relayStr(i.category,40),description:relayStr(i.description,1200),
+    goals:relayStr(i.goals||"",600),location:relayStr(i.location||"",160),
     authorName:relayStr(initiativeAuthor(i),60),createdAt:i.createdAt}); };
 function relayUpsertMember(ev){
   const d=ev.data||{};
@@ -3697,11 +3762,11 @@ function relayMerge(ev){
   relaySaveSeen();
   return changed;
 }
-async function relayPoll(){
-  if(!relayEnabled()) return false;
+async function relayPollOne(base){
+  const since=relayLastPoll?Math.max(0,relayLastPoll-120):"12h";
+  const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),12000);
   try{
-    const since=relayLastPoll?Math.max(0,relayLastPoll-60):"12h";
-    const res=await fetch("https://ntfy.sh/"+RELAY_TOPIC+"/json?poll=1&since="+since);
+    const res=await fetch(base+"/"+RELAY_TOPIC+"/json?poll=1&since="+since,{signal:ctl.signal});
     if(!res.ok) throw new Error("relay "+res.status);
     const text=await res.text(); let changed=false, maxT=relayLastPoll;
     for(const line of text.split("\n")){ if(!line.trim()) continue;
@@ -3711,24 +3776,54 @@ async function relayPoll(){
       try{ const ev=await relayDecrypt(msg.message);
         if(relayMerge(ev)) changed=true; }catch(e){}
     }
-    relayLastPoll=maxT||Math.floor(Date.now()/1000);
-    relayOnline=true; updateServerIndicator();
-    const ae=document.activeElement;
-    const typing=ae&&["INPUT","TEXTAREA","SELECT"].includes(ae.tagName)&&ae.value;
-    if(changed&&!typing) render(); else if(changed) renderNav();
-    return true;
-  }catch(e){ relayOnline=false; updateServerIndicator(); return false; }
+    return {ok:true,changed,maxT};
+  } finally{ clearTimeout(t); }
+}
+async function relayPoll(){
+  if(!relayEnabled()) return false;
+  const results=await Promise.allSettled(RELAY_HTTP.map(relayPollOne));
+  const ok=results.filter(r=>r.status==="fulfilled").map(r=>r.value);
+  if(!ok.length&&!relayMqttReady){ relayOnline=false; updateServerIndicator(); return false; }
+  relayOnline=true; relayLastSync=Date.now();
+  relayLastPoll=Math.max(relayLastPoll,...ok.map(r=>r.maxT||0))||Math.floor(Date.now()/1000);
+  updateServerIndicator();
+  const changed=ok.some(r=>r.changed);
+  const ae=document.activeElement;
+  const typing=ae&&["INPUT","TEXTAREA","SELECT"].includes(ae.tagName)&&ae.value;
+  if(changed&&!typing) render(); else if(changed) renderNav();
+  return true;
+}
+function relayRebroadcastMine(){
+  /* posts published before the relay worked / older than relay cache:
+     re-send my recent posts so every user sees them (throttled 6h). */
+  try{ const last=+localStorage.getItem("imc_relay_rebroadcast")||0;
+    if(Date.now()-last<6*3600*1000) return;
+    localStorage.setItem("imc_relay_rebroadcast",String(Date.now())); }catch(e){}
+  const mine=db.memberPosts.filter(p=>itemAuthorKey(p)===myKey()
+    ||(me()&&p.authorId===me().id))
+    .sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).slice(0,10);
+  mine.forEach(p=>relayPublishPost(p));
+}
+async function relayResyncNow(){
+  toast(L("جارٍ إعادة المزامنة…","Resynchronisation…"));
+  relayPresence(true); relayRebroadcastMine();
+  const ok=await relayPoll(); await relayFlush();
+  toast(ok||relayOnline?L("تمت المزامنة — المنشورات والأعضاء محدّثون الآن.","Synchronisation terminée.")
+    :L("تعذّرت المزامنة — تحقق من الاتصال وستعيد المحاولة تلقائيًا.","Échec — nouvel essai automatique."));
+  render();
 }
 function startRelaySync(){
   if(!relayEnabled()) return;
+  relayMqttConnect();
   relayPresence(true);
-  relayPoll();
-  setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); } },15000);
-  window.addEventListener("focus",()=>{ relayPoll(); relayPresence(false); });
-  document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); } });
+  relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); });
+  setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); } },15000);
+  window.addEventListener("focus",()=>{ relayPoll(); relayPresence(false); relayFlush(); });
+  window.addEventListener("online",()=>{ relayMqttConnect(); relayPoll(); relayFlush(); });
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); } });
 }
 window.__imcRelay={merge:relayMerge,encrypt:relayEncrypt,decrypt:relayDecrypt,anonName:anonDisplayName,installed:isInstalledApp,myName:myDisplayName,
-  publish:relayPublish,presence:relayPresence,topic:RELAY_TOPIC};
+  publish:relayPublish,presence:relayPresence,topic:RELAY_TOPIC,poll:relayPoll,flush:relayFlush,resync:relayResyncNow,queue:()=>relayQueue,online:()=>relayOnline};
 window.__imcSocial={myKey,relationOf,friendButtons,sendFriendRequest,acceptFriendRequest,
   pendingIncomingCount,unreadNotifCount,notifyInteraction,friendsOfKey,viewPeople,viewNotifications,searchAll,go,relationOf};
 
