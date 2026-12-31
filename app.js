@@ -1,5 +1,8 @@
 "use strict";
-/* central-backend-v13: central server (server/) + frontend sync; local fallback.
+/* adhan-weather-v14: adhan icon/section with real adhan sound at prayer
+   times for Ain El Hadjel, M'Sila (local solar calculation, Algeria
+   method, offline) + temperature/weather measurement (Open-Meteo).
+   central-backend-v13: central server (server/) + frontend sync; local fallback.
    members-visible-v12: every joined person (admin/member/pending/guest) visible in
    directory + search + chat contacts, wall defaults to "all" for everyone,
    guest profiles, share-app-link button.
@@ -120,6 +123,13 @@ const ICON_PATHS = {
   arrow:'<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
   logout:'<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
   layers:'<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  mosque:'<path d="M12 2.5c.8 1.6 2.6 2.4 2.6 4.2H9.4C9.4 4.9 11.2 4.1 12 2.5z"/><path d="M7 21v-6.5a5 5 0 0 1 10 0V21"/><path d="M4 21h16"/><path d="M10.2 21v-3a1.8 1.8 0 0 1 3.6 0v3"/><path d="M4.5 21V9.5"/><path d="M19.5 21V9.5"/><circle cx="4.5" cy="7.8" r="1.1"/><circle cx="19.5" cy="7.8" r="1.1"/>',
+  thermometer:'<path d="M14 4a2 2 0 1 0-4 0v9.3a4.5 4.5 0 1 0 4 0z"/><path d="M12 9v7"/><circle cx="12" cy="17.5" r="1.6" fill="currentColor"/>',
+  cloud:'<path d="M17.5 19a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 11.6 4.2 4.2 0 0 0 7 19z"/>',
+  cloudSun:'<path d="M12 3v1.6M5.6 5.6l1.1 1.1M3 12h1.6"/><path d="M8.5 8.2A3.4 3.4 0 0 1 15 9.4"/><path d="M18 20a3.6 3.6 0 0 0 .3-7.2A4.8 4.8 0 0 0 9 14.3 3.4 3.4 0 0 0 9.6 20z"/>',
+  rain:'<path d="M17.5 15a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 7.6 4.2 4.2 0 0 0 7 15z"/><path d="m8 18-1 2.5M12.5 18l-1 2.5M17 18l-1 2.5"/>',
+  snow:'<path d="M17.5 15a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 7.6 4.2 4.2 0 0 0 7 15z"/><path d="M8 18.5h.01M12 20h.01M16 18.5h.01M10 21.5h.01M14 21.5h.01" stroke-width="2.6"/>',
+  storm:'<path d="M17.5 15a4.5 4.5 0 0 0 .4-9A6 6 0 0 0 6.2 7.6 4.2 4.2 0 0 0 7 15z"/><path d="m12.5 15-2.2 3.6h3L11 22"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>'
 };
 const icon = (name, cls="") =>
@@ -133,7 +143,8 @@ function seed(){
     users:[], sessionUserId:null,
     seq:{user:0,post:2,activity:3,initiative:2,certificate:0,notification:1,media:1,log:0,memberPost:0,comment:0,message:0,friendRequest:0},
     settings:{about:"نادي صُنّاع الأثر – Impact Makers Club نادٍ شبابي جزائري يجمع الشباب حول المبادرات التطوعية والأنشطة الثقافية والتوعوية والتكوينية، لصناعة أثر إيجابي حقيقي في المجتمع. نؤمن أن كل شاب قادر على أن يكون صانع أثر في حيّه وولايته ووطنه.",
-      facebook:"",instagram:"",youtube:"",tiktok:"",whatsapp:"",email:"",phone:"",address:"",joinOpen:true},
+      facebook:"",instagram:"",youtube:"",tiktok:"",whatsapp:"",email:"",phone:"",address:"",joinOpen:true,
+      leaderName:"قويدري وليد",deputyName:"معمري محمد"},
     posts:[
       {id:1,type:"announcement",pinned:true,published:true,createdAt:"2026-12-31T11:11:00",
        title:"إطلاق تطبيق نادي صُنّاع الأثر",
@@ -149,6 +160,7 @@ function seed(){
     blocks:[],
     tasbih:{},
     salat:{},
+    adhan:{},
     activities:[
       {id:1,title:"اللقاء التعريفي الافتتاحي لنادي صُنّاع الأثر",category:"meeting",
        startsAt:"2027-01-09T10:00",endsAt:"2027-01-09T12:00",deadline:"2027-01-08T20:00",
@@ -199,6 +211,12 @@ if(!Array.isArray(db.friendRequests)) db.friendRequests=[];
 if(!Array.isArray(db.blocks)) db.blocks=[];
 if(!db.tasbih||typeof db.tasbih!=="object"||Array.isArray(db.tasbih)) db.tasbih={};
 if(!db.salat||typeof db.salat!=="object"||Array.isArray(db.salat)) db.salat={}; /* salat-reminder-v11 */
+if(!db.adhan||typeof db.adhan!=="object"||Array.isArray(db.adhan)) db.adhan={}; /* adhan-weather-v14 */
+db.settings=db.settings||{};
+if(!db.settings.leaderName) db.settings.leaderName="قويدري وليد";
+if(!db.settings.deputyName) db.settings.deputyName="معمري محمد";
+/* adhan-weather-v14: automatic joining — pending members become active */
+(db.users||[]).forEach(u=>{ if(u.status==="pending") u.status="active"; });
 db.seq=db.seq||{};
 db.seq.friendRequest=db.seq.friendRequest||db.friendRequests.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.memberPosts.forEach(p=>{ if(!p.authorKey) p.authorKey=p.authorId?("u:"+p.authorId):null;
@@ -375,7 +393,7 @@ function renderNav(){
   const chatUnread = unreadChatCount();
   const friendBadge = pendingIncomingCount();
   document.getElementById("bottomnav").innerHTML = items.map(([r,ic])=>
-    `<button data-nav="${r}" class="${(route===r||(r==="messages"&&route==="chat")||(r==="people"&&route==="profile")||(r==="more"&&["news","activities","initiatives","gallery","account","admin","notifications","search","activity","initiative","post"].includes(route)))?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}${r==="messages"&&chatUnread?`<span class="nav-badge">${chatUnread>99?"99+":chatUnread}</span>`:""}${r==="people"&&friendBadge?`<span class="nav-badge">${friendBadge>99?"99+":friendBadge}</span>`:""}</span>${esc(t(r))}</button>`).join("");
+    `<button data-nav="${r}" class="${(route===r||(r==="messages"&&route==="chat")||(r==="people"&&route==="profile")||(r==="more"&&["news","activities","initiatives","gallery","account","admin","notifications","search","activity","initiative","post","adhan"].includes(route)))?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}${r==="messages"&&chatUnread?`<span class="nav-badge">${chatUnread>99?"99+":chatUnread}</span>`:""}${r==="people"&&friendBadge?`<span class="nav-badge">${friendBadge>99?"99+":friendBadge}</span>`:""}</span>${esc(t(r))}</button>`).join("");
   document.querySelector("[data-i18n=club]").textContent = t("club");
   document.querySelector("[data-i18n=install]").textContent = t("install");
   const sb=document.getElementById("searchBtn"); if(sb){ sb.setAttribute("aria-label",t("search")); sb.title=t("search"); }
@@ -407,7 +425,7 @@ function render(){
   const v=document.getElementById("view");
   const views={home:viewHome,news:viewNews,activities:viewActivities,initiatives:viewInitiatives,
     gallery:viewGallery,messages:viewMessages,chat:viewChatThread,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
-    wall:viewWall,people:viewPeople,profile:viewProfile,tasbih:viewTasbih,more:viewMore,
+    wall:viewWall,people:viewPeople,profile:viewProfile,tasbih:viewTasbih,more:viewMore,adhan:viewAdhan,
     activity:viewActivityDetail,initiative:viewInitiativeDetail,post:viewPostDetail,memberpost:viewMemberPostDetail};
   v.innerHTML=(views[route]||viewHome)() + (route==="chat"?"":footerHtml());
   if(route==="chat"){ renderNav(); /* opening a thread marks messages read: refresh unread badge */
@@ -589,6 +607,8 @@ function servicesGrid(){
     ["wall","news",t("wall"),"gold",0],["people","users",t("people"),"green",pending],
     ["messages","chat",lang==="fr"?"Messages":"الرسائل","teal",unread],["tasbih","beads",t("tasbih"),"violet",0],
     ["tasbih","bell",lang==="fr"?"Rappel salat":"تذكير الصلاة على النبي","amber",0],
+    ["adhan","mosque",lang==="fr"?"Adhan":"الأذان","green",0],
+    ["adhan","thermometer",lang==="fr"?"Température":"قياس الحرارة","blue",0],
     ["activities","calendar",t("activities"),"blue",0],["initiatives","sprout",t("initiatives"),"green",0],
     ["news","news",t("news"),"amber",0],["gallery","image",t("gallery"),"rose",0],
     ["search","search",t("search"),"blue",0],["account","idCard",t("account"),"gold",0],
@@ -644,8 +664,11 @@ function viewHome(){
       ${statCard(db.initiatives.filter(initiativeVisible).length,t("initiatives"),"sprout")}
       ${statCard(s.volHours,t("volHours"),"clock")}
     </div>
+    ${leadershipHtml()}
     <h2 class="section nq-section">${L("خدمات النادي","Services du club")}</h2>
     ${servicesGrid()}
+    ${adhanCard(true)}
+    ${weatherCard(true)}
     ${salatCard(true)}
     ${socialShortcuts()}
     ${storiesHtml()}
@@ -696,7 +719,7 @@ function memberPostCard(p, full=false){
       : `<strong>${esc(postAuthor(p))}</strong> <span class="tag">${esc(t("guest"))}</span>`);
   const showComments = full || expandedComments.has(p.id);
   return `<article class="card member-post fb-post">
-    <div class="post-head"><span class="avatar" aria-hidden="true">${esc(initials(postAuthor(p)))}</span>
+    <div class="post-head"><span class="avatar${p.authorId?genderClassFor(p.authorId):genderClassForKey(p.authorKey)}" aria-hidden="true">${esc(initials(postAuthor(p)))}</span>
       <div>${authorHead}
       <div class="meta">${fmtDate(p.createdAt)}${p.updatedAt?" • عُدّل":""}</div></div>
       <span class="tag gold">${icon("users","ic-sm")} ${esc(t("memberPosts"))}</span></div>
@@ -852,7 +875,7 @@ function viewActivityDetail(){
   const waiting=a.registrations.filter(r=>r.status==="waitlist").length;
   let action="";
   if(!u) action=`<button class="btn btn-gold" data-nav="account">سجّل دخولك للتسجيل في النشاط</button>`;
-  else if(u.status!=="active") action=`<p class="tag gold">حسابك بانتظار قبول الإدارة — التسجيل في الأنشطة متاح للأعضاء المقبولين.</p>`;
+  else if(u.status!=="active") action=`<p class="tag gold">حسابك موقوف حاليًا — التسجيل في الأنشطة متاح للأعضاء النشطين.</p>`;
   else if(reg) action=`<p class="tag">${reg.status==="registered"?`${icon("check","ic-sm")} أنت مسجّل في هذا النشاط`:`${icon("clock","ic-sm")} أنت في قائمة الانتظار`}</p>
     <button class="btn btn-danger btn-sm" data-action="cancel-reg" data-id="${a.id}">إلغاء التسجيل</button>`;
   else action=`<button class="btn btn-gold" data-action="register-activity" data-id="${a.id}">${esc(t("register"))}</button>`;
@@ -869,7 +892,7 @@ function viewActivityDetail(){
 function registerActivity(id){
   const u=me(), a=db.activities.find(x=>x.id==id);
   if(!u||!a) return;
-  if(u.status!=="active") return toast("حسابك بانتظار قبول الإدارة.");
+  if(u.status!=="active") return toast("حسابك موقوف حاليًا — تواصل مع إدارة النادي.");
   if(myReg(a)) return toast("أنت مسجّل أصلًا.");
   if(a.deadline && new Date(a.deadline)<Date.now()) return toast("انتهى أجل التسجيل.");
   const confirmed=a.registrations.filter(r=>r.status==="registered").length;
@@ -910,7 +933,7 @@ function viewInitiativeDetail(){
   const u=me(), inTeam=u&&i.team.includes(u.id), mine=u&&i.createdBy===u.id;
   let action="";
   if(!u) action=`<button class="btn btn-gold" data-nav="account">سجّل دخولك للانضمام</button>`;
-  else if(u.status!=="active") action=`<p class="tag gold">الانضمام لفرق العمل متاح للأعضاء المقبولين.</p>`;
+  else if(u.status!=="active") action=`<p class="tag gold">الانضمام لفرق العمل متاح للأعضاء النشطين.</p>`;
   else if(inTeam) action=`<p class="tag">${icon("check","ic-sm")} أنت في فريق العمل</p>
     <button class="btn btn-danger btn-sm" data-action="leave-team" data-id="${i.id}">مغادرة الفريق</button>`;
   else if(i.status==="approved"||i.status==="in_progress")
@@ -1051,7 +1074,7 @@ function contactsHtml(query){
       : (lang==="fr"?"Aucun contact ne correspond à votre recherche.":"لا جهة اتصال مطابقة لبحثك.")}</div>`;
   return `<div class="chat-list">${rows.map(({x,last,unread})=>`
     <button class="chat-row ${unread?"unread":""}" data-nav="chat" data-arg="${esc(x.key)}">
-      <span class="avatar-wrap"><span class="avatar">${esc(initials(x.name))}</span>${presenceDot(x)}</span>
+      <span class="avatar-wrap"><span class="avatar${genderClassForKey(x.key)}">${esc(initials(x.name))}</span>${presenceDot(x)}</span>
       <span class="chat-row-main">
         <span class="chat-row-top"><strong>${esc(x.name)}</strong>${roleBadge(x)}
           ${last?`<span class="chat-time">${sameDay(last.at,new Date().toISOString())?fmtTime(last.at):fmtDay(last.at)}</span>`:""}</span>
@@ -1191,17 +1214,22 @@ function viewAccount(){
       </form>
       ${db.users.length===0?`<p class="tag gold" style="margin-top:12px">أنت أول من يفتح هذه النسخة: أول حساب يُنشأ هنا يصبح حساب المسؤول في هذه النسخة المحلية.</p>`:""}
     </section>
-    <section class="card form-card"><h2>طلب الانضمام إلى النادي</h2>
+    <section class="card form-card"><h2>الانضمام إلى النادي — تلقائيًا</h2>
       ${db.settings.joinOpen?`<form data-form="register">
         <div class="field"><label>الاسم الكامل</label><input name="name" required minlength="3" autocomplete="name"></div>
         <div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" required autocomplete="email"></div>
         <div class="field"><label>رقم الهاتف</label><input name="phone" autocomplete="tel"></div>
         <div class="field"><label>الولاية</label><input name="wilaya"></div>
+        <div class="field"><label>الجنس (اختياري — يحدّد لون التطبيق)</label>
+          <select name="gender"><option value="">أفضّل عدم التحديد</option>
+          <option value="male">ذكر — اللون الأخضر</option>
+          <option value="female">أنثى — اللون الوردي</option></select></div>
         <div class="field"><label>كلمة المرور</label><input name="password" type="password" required minlength="6" autocomplete="new-password"></div>
-        <button class="btn btn-gold" style="width:100%">إنشاء حسابي وطلب الانضمام</button>
+        <button class="btn btn-gold" style="width:100%">إنشاء حسابي والانضمام فورًا</button>
+        <p class="meta">الانضمام تلقائي: تصبح عضوًا نشطًا فور إنشاء حسابك دون انتظار قبول.</p>
         <p class="meta">${serverMode()?"يُحفظ حسابك على الخادم المركزي ويعمل من أي هاتف.":"يُحفظ حسابك في هذا المتصفح فقط — اربط الخادم المركزي من الأسفل ليعمل من كل الهواتف."}</p>
       </form>`:`<div class="empty">باب الانضمام مغلق حاليًا.</div>`}
-    </section></div>${serverCard()}`;
+    </section></div>${colorThemeCard()}${leadershipHtml()}${serverCard()}`;
   }
   const myActs=db.activities.filter(a=>a.registrations.some(r=>r.userId===u.id));
   const myInits=db.initiatives.filter(i=>i.team.includes(u.id));
@@ -1211,10 +1239,10 @@ function viewAccount(){
       <div class="row between"><img class="logo-img" alt="">
         <div><div class="no">${esc(u.memberNo)}</div><small>بطاقة عضوية رقمية — Digital Membership Card</small></div></div>
       <h2 style="margin:10px 0 2px;color:#fff">${esc(u.name)}</h2>
-      <div>${u.role==="admin"?"مسؤول النادي":"عضو"} • ${esc(STATUS_AR[u.status]||u.status)}${u.wilaya?` • ${esc(u.wilaya)}`:""}</div>
+      <div>${u.role==="admin"?"مسؤول النادي":"عضو"} • ${esc(STATUS_AR[u.status]||u.status)}${u.wilaya?` • ${esc(u.wilaya)}`:""} ${leadershipBadge(u.name)}</div>
       <small>عضو منذ ${fmtDate(u.createdAt)}</small>
     </section>
-    ${u.status==="pending"?`<p class="tag gold" style="margin-top:12px">طلب انضمامك بانتظار قبول الإدارة. بعد القبول يمكنك التسجيل في الأنشطة والانضمام لفرق المبادرات.</p>`:""}
+    ${u.status==="suspended"?`<p class="tag gold" style="margin-top:12px">حسابك موقوف حاليًا — تواصل مع إدارة النادي.</p>`:""}
     <div class="stats" style="margin-top:16px">
       <div class="stat"><span class="stat-ic">${icon("clock")}</span><b>${userHours(u.id)}</b><span>${esc(t("volHours"))}</span></div>
       <div class="stat"><span class="stat-ic">${icon("calendar")}</span><b>${myActs.length}</b><span>أنشطة مسجّل فيها</span></div>
@@ -1244,20 +1272,25 @@ function viewAccount(){
       <div class="field"><label>الاسم الكامل</label><input name="name" value="${esc(u.name)}" required></div>
       <div class="field"><label>رقم الهاتف</label><input name="phone" value="${esc(u.phone||"")}"></div>
       <div class="field"><label>الولاية</label><input name="wilaya" value="${esc(u.wilaya||"")}"></div>
+      <div class="field"><label>الجنس (يحدّد لون التطبيق: أخضر للرجال، وردي للنساء)</label>
+        <select name="gender"><option value="" ${!u.gender?"selected":""}>أفضّل عدم التحديد</option>
+        <option value="male" ${u.gender==="male"?"selected":""}>ذكر — اللون الأخضر</option>
+        <option value="female" ${u.gender==="female"?"selected":""}>أنثى — اللون الوردي</option></select></div>
       <div class="field"><label>نبذة عني</label><textarea name="bio" rows="3">${esc(u.bio||"")}</textarea></div>
       <button class="btn">حفظ التعديلات</button></form></section>
     <div class="row" style="margin-top:18px">
       ${isAdmin()?`<button class="btn btn-gold" data-nav="admin">${icon("shield","ic-sm")} لوحة الإدارة</button>`:""}
       <button class="btn btn-danger" data-action="logout">${esc(t("logout"))}</button>
-    </div>${serverCard()}`;
+    </div>${colorThemeCard()}${serverCard()}`;
 }
 async function doRegister(fd){
   if(serverMode()){
-    try{ const data=await api("/api/auth/register",{method:"POST",body:{name:fd.get("name").trim(),
+    try{ const data=await api("/api/auth/register",{method:"POST",body:{name:fd.get("name").trim(),gender:fd.get("gender")||"",
       email:fd.get("email").trim(),phone:(fd.get("phone")||"").trim(),wilaya:(fd.get("wilaya")||"").trim(),
       password:fd.get("password")}});
       setApiToken(data.token); resetSocialFilters(); await syncFromServer(false); go("account");
-      toast(data.first?"مرحبًا بك! أنت مسؤول النادي على الخادم المركزي.":"تم إنشاء حسابك — طلبك بانتظار قبول الإدارة.");
+      if(fd.get("gender")) setColorTheme(fd.get("gender")==="female"?"pink":"green");
+      toast(data.first?"مرحبًا بك! أنت مسؤول النادي على الخادم المركزي.":"مرحبًا بك في النادي — انضممت تلقائيًا وأصبحت عضوًا نشطًا.");
     }catch(e){ toast(e.message); }
     return;
   }
@@ -1268,10 +1301,12 @@ async function doRegister(fd){
   const user={id:++db.seq.user,name,email,phone:(fd.get("phone")||"").trim(),
     wilaya:(fd.get("wilaya")||"").trim(),bio:"",salt,
     passHash:await hashPassword(fd.get("password"),salt),
-    role:first?"admin":"member",status:first?"active":"pending",
+    gender:["male","female"].includes(fd.get("gender"))?fd.get("gender"):"",
+    role:first?"admin":"member",status:"active",
     memberNo:"IMC-"+String(db.seq.user).padStart(4,"0"),createdAt:new Date().toISOString()};
   db.users.push(user); db.sessionUserId=user.id; resetSocialFilters(); save(); go("account");
-  toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"تم إنشاء حسابك — طلبك بانتظار قبول الإدارة.");
+  if(user.gender) setColorTheme(user.gender==="female"?"pink":"green");
+  toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"مرحبًا بك في النادي — انضممت تلقائيًا وأصبحت عضوًا نشطًا.");
 }
 async function doLogin(fd){
   if(serverMode()){
@@ -1485,6 +1520,8 @@ function adminSettings(){
   return `<section class="card form-card"><h3>إعدادات النادي وروابط التواصل</h3>
     <form data-form="settings">
       ${field("نبذة النادي",area("about",s.about,5))}
+      ${field("قائد النادي",inp("leaderName",s.leaderName||"قويدري وليد"))}
+      ${field("نائب القائد",inp("deputyName",s.deputyName||"معمري محمد"))}
       ${field("Facebook",inp("facebook",s.facebook,'dir="ltr"'))}
       ${field("Instagram",inp("instagram",s.instagram,'dir="ltr"'))}
       ${field("YouTube",inp("youtube",s.youtube,'dir="ltr"'))}
@@ -1574,11 +1611,11 @@ function personCard(u,mode=""){
   const mutual = me() ? friendsOf(me().id).filter(id=>friendsOf(u.id).includes(id)).length : 0;
   return `<article class="card person-card">
     <button class="person-main" data-nav="profile" data-arg="${u.id}">
-      <span class="avatar-wrap"><span class="avatar lg" aria-hidden="true">${esc(initials(u.name))}</span>${presenceDot({lastSeen:u.lastSeen})}</span>
+      <span class="avatar-wrap"><span class="avatar lg${genderClassFor(u.id)}" aria-hidden="true">${esc(initials(u.name))}</span>${presenceDot({lastSeen:u.lastSeen})}</span>
       <span class="person-info"><strong>${esc(u.name)}</strong>
         <span class="meta">${u.wilaya?esc(u.wilaya)+" • ":""}${friendCount(u.id)} ${esc(t("friends"))}${mutual?` • ${mutual} ${L("صديق مشترك","ami(s) en commun")}`:""}</span>
         ${u.bio?`<span class="meta person-bio">${esc(u.bio.slice(0,90))}</span>`:""}
-      </span>${roleBadge({kind:"user",role:u.role,status:u.status})}
+      </span><span class="person-badges">${leadershipBadge(u.name)}${roleBadge({kind:"user",role:u.role,status:u.status})}</span>
     </button>
     ${mode==="requests"
       ? `<div class="request-actions">
@@ -1670,7 +1707,8 @@ function viewPeople(){
       <h2 class="section" style="margin:0">${icon("users")} ${esc(t("people"))}</h2>
       <button class="btn btn-gold btn-sm" data-action="share-app">${icon("share","ic-sm")} ${L("مشاركة رابط التطبيق","Partager le lien de l'application")}</button>
     </div>
-    <p class="meta" style="margin:6px 0 12px">${L("يظهر هنا كل من انضم: المسؤول والأعضاء ومن بانتظار القبول والزوار — ويمكنك مراسلة أي شخص.","Toutes les personnes apparaissent ici et vous pouvez écrire à chacune.")}</p>
+    <p class="meta" style="margin:6px 0 12px">${L("يظهر هنا كل من انضم: القيادة والأعضاء (الانضمام تلقائي فور إنشاء الحساب) والزوار — ويمكنك مراسلة أي شخص.","Toutes les personnes apparaissent ici et vous pouvez écrire à chacune.")}</p>
+    ${leadershipHtml()}
     <div class="tabs" role="tablist">${tabs.map(([k,label,ic])=>
       `<button class="chip ${peopleTab===k?"active":""}" data-people-tab="${k}">${icon(ic,"ic-sm")} ${esc(label)}</button>`).join("")}</div>
     ${body}`;
@@ -1705,9 +1743,9 @@ function viewProfile(){
   const inits=db.initiatives.filter(i=>initiativeVisible(i)&&i.createdBy===u.id)
     .sort((a,b)=>new Date(b.createdAt||0)-new Date(a.createdAt||0));
   return `<section class="profile-head pattern">
-      <span class="avatar xl" aria-hidden="true">${esc(initials(u.name))}</span>
+      <span class="avatar xl${genderClassFor(u.id)}" aria-hidden="true">${esc(initials(u.name))}</span>
       <h2>${esc(u.name)}</h2>
-      <div class="row" style="justify-content:center">${roleBadge({kind:"user",role:u.role,status:u.status})}
+      <div class="row" style="justify-content:center">${leadershipBadge(u.name)}${roleBadge({kind:"user",role:u.role,status:u.status})}
         ${u.wilaya?`<span class="tag">${icon("pin","ic-sm")} ${esc(u.wilaya)}</span>`:""}
         <span class="tag gold">${icon("users","ic-sm")} ${friendCount(u.id)} ${esc(t("friends"))}</span></div>
       ${u.bio?`<p class="profile-bio">${esc(u.bio)}</p>`:""}
@@ -1895,6 +1933,8 @@ function viewTasbih(){
       count:st.history[dayKey(d)]||0}; });
   const maxDay=Math.max(1,...days.map(d=>d.count));
   return `<h2 class="section">${icon("beads")} ${esc(t("tasbih"))}</h2>
+  ${adhanCard(true)}
+  ${weatherCard(true)}
   ${salatCard(false)}
   <section class="card tasbih-card">
     <div class="chips" style="justify-content:center">
@@ -2076,6 +2116,482 @@ function salatTick(){
 }
 setInterval(salatTick,1000);
 
+/* ---------- adhan-weather-v14: لونا الرجال والنساء + قيادة النادي + انضمام تلقائي ---------- */
+const COLOR_THEME_KEY="imc_color_theme";
+function storedColorTheme(){ try{ const v=localStorage.getItem(COLOR_THEME_KEY);
+  return (v==="pink"||v==="green")?v:null; }catch(e){ return null; } }
+function currentColorTheme(){
+  const stored=storedColorTheme(); if(stored) return stored;
+  const u=me(); if(u&&u.gender==="female") return "pink";
+  return "green";
+}
+function applyColorTheme(){
+  document.documentElement.dataset.color=currentColorTheme();
+}
+function setColorTheme(v){
+  try{ localStorage.setItem(COLOR_THEME_KEY,v==="pink"?"pink":"green"); }catch(e){}
+  applyColorTheme();
+}
+function colorThemeCard(){
+  const cur=currentColorTheme();
+  return `<section class="card color-theme-card">
+    <h3>${icon("palette","ic-sm")} ${L("لون التطبيق","Couleur de l'application")}</h3>
+    <p class="meta">${L("الأخضر للرجال والوردي للنساء — اختر لونك، ويُحفظ في جهازك. عند اختيار الجنس في حسابك يتبدّل اللون تلقائيًا.","Vert pour les hommes, rose pour les femmes — choisissez votre couleur.")}</p>
+    <div class="chips" style="justify-content:center">
+      <button class="chip color-chip-green ${cur==="green"?"active":""}" data-action="color-theme" data-v="green" aria-pressed="${cur==="green"}">
+        <span class="color-dot dot-green"></span>${L("أخضر — للرجال","Vert — hommes")}</button>
+      <button class="chip color-chip-pink ${cur==="pink"?"active":""}" data-action="color-theme" data-v="pink" aria-pressed="${cur==="pink"}">
+        <span class="color-dot dot-pink"></span>${L("وردي — للنساء","Rose — femmes")}</button>
+    </div></section>`;
+}
+const genderOfUser=u=>u&&u.gender==="female"?"female":u&&u.gender==="male"?"male":"";
+function genderClassFor(userId){
+  const u=db.users.find(x=>x.id===userId);
+  const g=genderOfUser(u);
+  return g?" gender-"+g:"";
+}
+function genderClassForKey(key){
+  if(key&&String(key).startsWith("u:")) return genderClassFor(+String(key).slice(2));
+  return "";
+}
+const leaderName=()=>(db.settings&&db.settings.leaderName)||"قويدري وليد";
+const deputyName=()=>(db.settings&&db.settings.deputyName)||"معمري محمد";
+function leadershipRoleOf(name){
+  const n=normalizeAr(name||"");
+  const has=(a,b)=>n.includes(normalizeAr(a))&&n.includes(normalizeAr(b));
+  const ln=leaderName().trim().split(/\s+/), dn=deputyName().trim().split(/\s+/);
+  if(ln.length>=2&&has(ln[0],ln[ln.length-1])) return "leader";
+  if(dn.length>=2&&has(dn[0],dn[dn.length-1])) return "deputy";
+  return "";
+}
+function leadershipBadge(name){
+  const r=leadershipRoleOf(name); if(!r) return "";
+  return `<span class="tag gold leadership-tag">${icon(r==="leader"?"trophy":"shield","ic-sm")} ${
+    r==="leader"?L("قائد النادي","Chef du club"):L("نائب القائد","Adjoint du chef")}</span>`;
+}
+function leadershipHtml(){
+  const card=(name,roleLabel,ic)=>{
+    const match=db.users.find(u=>leadershipRoleOf(u.name)===
+      (name===leaderName()?"leader":"deputy"));
+    const inner=`<span class="avatar lg gender-male" aria-hidden="true">${esc(initials(name))}</span>
+      <span class="leader-info"><strong>${esc(name)}</strong>
+      <span class="tag gold leadership-tag">${icon(ic,"ic-sm")} ${esc(roleLabel)}</span></span>`;
+    return match
+      ? `<button class="leader-card" data-nav="profile" data-arg="${match.id}" aria-label="${esc(name)} — ${esc(roleLabel)}">${inner}</button>`
+      : `<div class="leader-card">${inner}</div>`;
+  };
+  return `<h2 class="section nq-section">${L("قيادة النادي","Direction du club")}</h2>
+  <section class="leadership-grid" aria-label="${L("قيادة النادي","Direction du club")}">
+    ${card(leaderName(),L("قائد النادي","Chef du club"),"trophy")}
+    ${card(deputyName(),L("نائب القائد","Adjoint du chef"),"shield")}
+  </section>
+  <p class="meta" style="text-align:center">${L("وباقي الأعضاء ينضمون تلقائيًا فور إنشاء حسابهم — مرحبًا بالجميع في نادي صُنّاع الأثر.","Tous les autres membres rejoignent automatiquement dès la création de leur compte.")}</p>`;
+}
+
+/* ---------- adhan-v14: الأذان وأوقات الصلاة — عين الحجل، ولاية المسيلة ---------- */
+/* Prayer times calculated locally (solar position, Algeria method:
+   Fajr 18°, Isha 17°, Asr shadow factor 1) for Ain El Hadjel, M'Sila
+   (35.6700N, 3.8815E, Africa/Algiers UTC+1). No external API needed;
+   works offline. Adhan recording: "Beautiful adhan.ogg" (CC0) via
+   Wikimedia Commons, with a second recording as fallback. */
+const ADHAN_PLACE = {lat:35.6700, lng:3.8815, tz:1,
+  ar:"عين الحجل، ولاية المسيلة", fr:"Aïn El Hadjel, wilaya de M'Sila"};
+const ADHAN_SOURCES = [
+  "https://upload.wikimedia.org/wikipedia/commons/transcoded/b/b0/Beautiful_adhan.ogg/Beautiful_adhan.ogg.mp3",
+  "https://upload.wikimedia.org/wikipedia/commons/transcoded/8/86/Azan.ogg/Azan.ogg.mp3",
+  "https://upload.wikimedia.org/wikipedia/commons/b/b0/Beautiful_adhan.ogg"
+];
+const PRAYERS = [
+  ["fajr","الفجر","Fajr"],["sunrise","الشروق","Lever du soleil"],["dhuhr","الظهر","Dhuhr"],
+  ["asr","العصر","Asr"],["maghrib","المغرب","Maghrib"],["isha","العشاء","Isha"]
+];
+const prayerName = k => { const p=PRAYERS.find(x=>x[0]===k); return p?(fr()?p[2]:p[1]):k; };
+function adhanState(){
+  if(!db.adhan||typeof db.adhan!=="object"||Array.isArray(db.adhan)) db.adhan={};
+  const k=myChatKey();
+  if(!db.adhan[k]||typeof db.adhan[k]!=="object")
+    db.adhan[k]={enabled:true,unlocked:false,mode:"full",volume:0.9,pre10:false,
+      prayers:{fajr:true,dhuhr:true,asr:true,maghrib:true,isha:true},
+      lastFired:"",lastPre:""};
+  const st=db.adhan[k];
+  if(!st.prayers||typeof st.prayers!=="object")
+    st.prayers={fajr:true,dhuhr:true,asr:true,maghrib:true,isha:true};
+  if(!(st.volume>=0&&st.volume<=1)) st.volume=0.9;
+  return st;
+}
+/* --- solar calculation (PrayTimes-style) --- */
+const _D=Math.PI/180, _R=180/Math.PI;
+const _fix360=a=>{a%=360;return a<0?a+360:a;};
+const _fix24=a=>{a%=24;return a<0?a+24:a;};
+function _julian(y,m,d){ if(m<=2){y--;m+=12;}
+  const A=Math.floor(y/100),B=2-A+Math.floor(A/4);
+  return Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+d+B-1524.5; }
+function _sunPos(jd){ const Dd=jd-2451545;
+  const g=_fix360(357.529+0.98560028*Dd), q=_fix360(280.459+0.98564736*Dd);
+  const Lc=_fix360(q+1.915*Math.sin(g*_D)+0.020*Math.sin(2*g*_D));
+  const e=23.439-0.00000036*Dd;
+  const RA=_fix24(Math.atan2(Math.cos(e*_D)*Math.sin(Lc*_D),Math.cos(Lc*_D))*_R/15);
+  const decl=Math.asin(Math.sin(e*_D)*Math.sin(Lc*_D))*_R;
+  let eqt=q/15-RA; if(eqt>12)eqt-=24; if(eqt<-12)eqt+=24;
+  return {decl,eqt}; }
+function prayerTimesFor(y,m,d){
+  const {lat,lng,tz}=ADHAN_PLACE;
+  const jd=_julian(y,m,d)-lng/(15*24);
+  const midDay=t=>_fix24(12-_sunPos(jd+t/24).eqt);
+  const angleTime=(angle,t,dir)=>{ const s=_sunPos(jd+t/24);
+    const cosH=(-Math.sin(angle*_D)-Math.sin(s.decl*_D)*Math.sin(lat*_D))/
+               (Math.cos(s.decl*_D)*Math.cos(lat*_D));
+    const H=Math.acos(Math.max(-1,Math.min(1,cosH)))*_R/15;
+    return midDay(t)+(dir<0?-H:H); };
+  const asrAngle=t=>{ const s=_sunPos(jd+t/24);
+    return -Math.atan(1/(1+Math.tan(Math.abs(lat-s.decl)*_D)))*_R; };
+  let T={fajr:5,sunrise:6,dhuhr:12,asr:13,maghrib:18,isha:18};
+  for(let i=0;i<2;i++) T={
+    fajr:angleTime(18,T.fajr,-1), sunrise:angleTime(0.833,T.sunrise,-1),
+    dhuhr:midDay(T.dhuhr), asr:angleTime(asrAngle(T.asr),T.asr,1),
+    maghrib:angleTime(0.833,T.maghrib,1), isha:angleTime(17,T.isha,1) };
+  const adj=tz-lng/15, out={};
+  for(const k in T) out[k]=_fix24(T[k]+adj);
+  return out;
+}
+const fmtPrayerTime=h=>{ h=_fix24(h); const H=Math.floor(h);
+  let M=Math.round((h-H)*60); let HH=H; if(M===60){M=0;HH=(H+1)%24;}
+  return String(HH).padStart(2,"0")+":"+String(M).padStart(2,"0"); };
+function algiersParts(now=new Date()){
+  try{
+    const p=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Algiers",
+      year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",
+      minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(now);
+    const g=t=>+p.find(x=>x.type===t).value;
+    return {y:g("year"),m:g("month"),d:g("day"),H:g("hour")%24,Min:g("minute"),S:g("second")};
+  }catch(e){ return {y:now.getFullYear(),m:now.getMonth()+1,d:now.getDate(),
+    H:now.getHours(),Min:now.getMinutes(),S:now.getSeconds()}; }
+}
+function prayerSchedule(y,m,d){
+  const T=prayerTimesFor(y,m,d);
+  return PRAYERS.map(([key])=>{
+    const h=T[key], H=Math.floor(h), Min=Math.round((h-H)*60);
+    /* Algiers wall time -> epoch (UTC+1, no DST in Algeria) */
+    const at=Date.UTC(y,m-1,d,H,Min,0)-ADHAN_PLACE.tz*3600000;
+    return {key,time:fmtPrayerTime(h),at,dateKey:y+"-"+m+"-"+d};
+  });
+}
+function nextPrayer(nowMs=Date.now()){
+  const p=algiersParts(new Date(nowMs));
+  const today=prayerSchedule(p.y,p.m,p.d);
+  for(const pr of today) if(pr.at>nowMs) return {...pr,tomorrow:false};
+  const tmr=new Date(Date.UTC(p.y,p.m-1,p.d)+86400000);
+  const first=prayerSchedule(tmr.getUTCFullYear(),tmr.getUTCMonth()+1,tmr.getUTCDate())[0];
+  return {...first,tomorrow:true};
+}
+function qiblaBearing(){
+  const kaaba={lat:21.4225,lng:39.8262}, {lat,lng}=ADHAN_PLACE;
+  const dLng=(kaaba.lng-lng)*_D;
+  const y=Math.sin(dLng);
+  const x=Math.cos(lat*_D)*Math.tan(kaaba.lat*_D)-Math.sin(lat*_D)*Math.cos(dLng);
+  return Math.round(_fix360(Math.atan2(y,x)*_R));
+}
+function hijriToday(){
+  try{ return new Intl.DateTimeFormat(fr()?"fr-TN-u-ca-islamic":"ar-DZ-u-ca-islamic",
+    {day:"numeric",month:"long",year:"numeric",timeZone:"Africa/Algiers"}).format(new Date());
+  }catch(e){ return ""; }
+}
+function adhanCountdownText(nowMs=Date.now()){
+  const nx=nextPrayer(nowMs);
+  const ms=Math.max(0,nx.at-nowMs);
+  const h=Math.floor(ms/3600000), m=Math.floor(ms%3600000/60000), s=Math.floor(ms%60000/1000);
+  const when=h>0?`${h} ${L("ساعة","h")} ${m} ${L("دقيقة","min")}`
+    :m>0?`${m} ${L("دقيقة","min")} ${s} ${L("ثانية","s")}`:`${s} ${L("ثانية","s")}`;
+  return L("الصلاة القادمة: ","Prochaine prière : ")+prayerName(nx.key)+" "+nx.time+
+    L(" — بعد "," — dans ")+when;
+}
+function adhanTimesGrid(){
+  const p=algiersParts(), sched=prayerSchedule(p.y,p.m,p.d), nx=nextPrayer();
+  return `<div class="adhan-times">${sched.map(pr=>`
+    <div class="adhan-time ${pr.key===nx.key&&!nx.tomorrow?"next":""}">
+      <span>${icon(pr.key==="sunrise"?"sun":pr.key==="maghrib"||pr.key==="isha"?"moon":"mosque","ic-sm")} ${esc(prayerName(pr.key))}</span>
+      <strong dir="ltr">${pr.time}</strong>
+      ${pr.key===nx.key&&!nx.tomorrow?`<small>${L("القادمة","Prochaine")}</small>`:""}
+    </div>`).join("")}</div>`;
+}
+function adhanCard(compact){
+  const st=adhanState(), nx=nextPrayer();
+  return `<section class="card adhan-card" aria-label="${L("الأذان وأوقات الصلاة","Adhan et horaires de prière")}">
+    <div class="row between"><h3>${icon("mosque","ic-sm")} ${L("الأذان وأوقات الصلاة","Adhan — horaires de prière")}</h3>
+      <button class="chip ${st.enabled?"active":""}" data-action="adhan-toggle" aria-pressed="${!!st.enabled}">
+        ${st.enabled?L("الأذان مفعّل","Adhan activé"):L("الأذان متوقف","Adhan désactivé")}</button></div>
+    <p class="meta">${icon("pin","ic-sm")} ${L(ADHAN_PLACE.ar,ADHAN_PLACE.fr)}${hijriToday()?` • ${esc(hijriToday())}`:""}</p>
+    <p class="adhan-next"><span data-adhan-next>${esc(prayerName(nx.key))}</span>
+      <strong dir="ltr" data-adhan-next-time>${nx.time}</strong></p>
+    <p class="meta" data-adhan-countdown>${esc(adhanCountdownText())}</p>
+    ${compact?`<div class="row" style="justify-content:center;margin-top:10px">
+        <button class="btn btn-gold" data-nav="adhan">${icon("mosque","ic-sm")} ${L("أوقات الصلاة اليوم","Horaires du jour")}</button>
+        <button class="btn btn-ghost" data-action="adhan-test">${icon(adhanPlaying?"pause":"play","ic-sm")} ${adhanPlaying?L("إيقاف الصوت","Arrêter"):L("استمع للأذان الآن","Écouter l'adhan")}</button>
+      </div>`
+    :`${adhanTimesGrid()}
+    <p class="meta">${L("اتجاه القبلة من عين الحجل: نحو ","Direction de la qibla : environ ")}${qiblaBearing()}° ${L("من الشمال (نحو الشرق والجنوب الشرقي).","depuis le nord.")}</p>
+    ${st.unlocked?"":`<div class="adhan-unlock">
+        <p>${L("المتصفح يمنع تشغيل الصوت تلقائيًا قبل أول تفاعل. اضغط الزر مرة واحدة لتفعيل صوت الأذان في أوقات الصلاة.","Le navigateur bloque le son avant une première interaction. Touchez ce bouton une fois pour activer l'adhan.")}</p>
+        <button class="btn btn-gold" data-action="adhan-unlock">${icon("volume","ic-sm")} ${L("فعّل صوت الأذان","Activer le son de l'adhan")}</button>
+      </div>`}
+    <div class="row" style="justify-content:center;margin-top:10px">
+      <button class="btn btn-gold" data-action="adhan-test">${icon(adhanPlaying?"pause":"play","ic-sm")} ${adhanPlaying?L("إيقاف الصوت","Arrêter le son"):L("استمع للأذان الآن","Écouter l'adhan maintenant")}</button>
+    </div>
+    <div class="salat-settings">
+      <label>${L("نوع التنبيه عند دخول الوقت","Type d'alerte à l'heure de la prière")}</label>
+      <div class="chips">
+        <button class="chip ${st.mode==="full"?"active":""}" data-action="adhan-mode" data-v="full">${L("أذان كامل","Adhan complet")}</button>
+        <button class="chip ${st.mode==="short"?"active":""}" data-action="adhan-mode" data-v="short">${L("تنبيه قصير (مقطع من الأذان)","Alerte courte")}</button>
+        <button class="chip ${st.pre10?"active":""}" data-action="adhan-pre10" aria-pressed="${!!st.pre10}">${icon("clock","ic-sm")} ${L("تنبيه قبل 10 دقائق","Rappel 10 min avant")}</button>
+        <button class="chip" data-action="salat-notify">${icon("bell","ic-sm")} ${L("إشعارات المتصفح","Notifications du navigateur")}</button>
+      </div>
+      <label>${L("الصلوات التي يُرفع لها الأذان","Prières avec adhan")}</label>
+      <div class="chips">${PRAYERS.filter(([k])=>k!=="sunrise").map(([k])=>
+        `<button class="chip ${st.prayers[k]?"active":""}" data-action="adhan-prayer" data-v="${k}" aria-pressed="${!!st.prayers[k]}">${esc(prayerName(k))}</button>`).join("")}</div>
+      <label for="adhanVolume">${L("مستوى الصوت","Volume")}:
+        <strong id="adhanVolumeLabel">${Math.round(st.volume*100)}%</strong></label>
+      <input id="adhanVolume" type="range" min="0" max="100" step="5" value="${Math.round(st.volume*100)}">
+      <p class="meta">${L("الأوقات محسوبة محليًا لبلدية عين الحجل (ولاية المسيلة) بالطريقة الجزائرية: الفجر 18°، العشاء 17°، العصر بالمثل الأول، وتعمل دون اتصال. قد تختلف دقيقة أو دقيقتين عن رزنامة المسجد المحلي. يرنّ الأذان أثناء فتح التطبيق أو بقائه مفتوحًا في الخلفية القريبة بعد تثبيته؛ والتطبيق مغلق تمامًا لا يمكنه الرنين دون خادم إشعارات.","Horaires calculés localement pour Aïn El Hadjel (méthode algérienne), hors ligne. L'adhan sonne pendant que l'application est ouverte ou en arrière-plan proche.")}</p>
+    </div>`}
+  </section>`;
+}
+function viewAdhan(){
+  return `<h2 class="section">${icon("mosque")} ${L("الأذان وأوقات الصلاة","Adhan et horaires de prière")}</h2>
+  ${adhanCard(false)}
+  ${weatherCard(false)}
+  ${salatCard(false)}`;
+}
+/* --- adhan audio playback with fallbacks --- */
+let adhanAudio=null, adhanPlaying=false, adhanStopTimer=null, adhanSrcIdx=0;
+function adhanEnsureAudio(){
+  if(!adhanAudio){
+    adhanAudio=new Audio();
+    adhanAudio.preload="auto";
+    adhanAudio.addEventListener("ended",()=>{ adhanPlaying=false; adhanRefreshButtons(); });
+    adhanAudio.addEventListener("error",()=>{
+      if(adhanPlaying&&adhanSrcIdx<ADHAN_SOURCES.length-1){
+        adhanSrcIdx++; adhanAudio.src=ADHAN_SOURCES[adhanSrcIdx];
+        adhanAudio.play().catch(()=>adhanChimeFallback());
+      }else if(adhanPlaying){ adhanChimeFallback(); }
+    });
+  }
+  return adhanAudio;
+}
+function adhanRefreshButtons(){
+  document.querySelectorAll('[data-action="adhan-test"]').forEach(b=>{
+    b.innerHTML=`${icon(adhanPlaying?"pause":"play","ic-sm")} ${adhanPlaying?L("إيقاف الصوت","Arrêter le son"):L("استمع للأذان الآن","Écouter l'adhan maintenant")}`;
+  });
+}
+function adhanChimeFallback(){
+  /* last resort if recordings cannot load (offline first time): gentle chime */
+  adhanPlaying=false; adhanRefreshButtons();
+  try{
+    const st=adhanState();
+    const ctx=salatAudio||(salatAudio=new (window.AudioContext||window.webkitAudioContext)());
+    if(ctx.state==="suspended") ctx.resume();
+    [659,784,988].forEach((f,i)=>{
+      const o=ctx.createOscillator(), g=ctx.createGain(), t0=ctx.currentTime+i*.4;
+      o.frequency.value=f; o.type="sine";
+      g.gain.setValueAtTime(.0001,t0);
+      g.gain.exponentialRampToValueAtTime(Math.max(.02,.16*st.volume),t0+.05);
+      g.gain.exponentialRampToValueAtTime(.001,t0+.8);
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0+.85);
+    });
+    toast(L("تعذّر تحميل تسجيل الأذان — شُغّل تنبيه صوتي بدلًا منه.","Enregistrement indisponible — alerte sonore jouée."));
+  }catch(e){}
+}
+function adhanPlay(){
+  const st=adhanState(), a=adhanEnsureAudio();
+  adhanSrcIdx=0;
+  a.src=ADHAN_SOURCES[0];
+  a.volume=st.volume;
+  adhanPlaying=true; adhanRefreshButtons();
+  clearTimeout(adhanStopTimer);
+  if(st.mode==="short")
+    adhanStopTimer=setTimeout(()=>adhanStop(),20000);
+  const p=a.play();
+  if(p&&p.catch) p.catch(err=>{
+    if(err&&err.name==="NotAllowedError"){
+      adhanPlaying=false; adhanRefreshButtons();
+      toast(L("اضغط «فعّل صوت الأذان» مرة واحدة حتى يسمح المتصفح بالتشغيل.","Touchez « Activer le son » une fois pour autoriser la lecture."));
+    }else if(adhanSrcIdx<ADHAN_SOURCES.length-1){
+      adhanSrcIdx++; a.src=ADHAN_SOURCES[adhanSrcIdx];
+      a.play().catch(()=>adhanChimeFallback());
+    }else adhanChimeFallback();
+  });
+}
+function adhanStop(){
+  clearTimeout(adhanStopTimer);
+  if(adhanAudio){ try{ adhanAudio.pause(); adhanAudio.currentTime=0; }catch(e){} }
+  adhanPlaying=false; adhanRefreshButtons();
+}
+function adhanHideBanner(){
+  const b=document.getElementById("adhanBanner");
+  if(b){ b.classList.add("hidden"); b.innerHTML=""; }
+}
+function adhanFire(pr,pre=false){
+  const st=adhanState();
+  const b=document.getElementById("adhanBanner");
+  if(b){
+    b.innerHTML=`<div class="salat-banner-card">
+      <div class="salat-banner-ic">${icon("mosque","ic-lg")}</div>
+      <h3>${pre
+        ? L("اقترب وقت صلاة ","La prière de ")+esc(prayerName(pr.key))+L(" — بعد 10 دقائق"," approche — dans 10 minutes")
+        : L("حان وقت صلاة ","C'est l'heure de la prière de ")+esc(prayerName(pr.key))}</h3>
+      <p class="salat-text big">${esc(prayerName(pr.key))} <span dir="ltr">${pr.time}</span></p>
+      <p class="meta">${icon("pin","ic-sm")} ${L(ADHAN_PLACE.ar,ADHAN_PLACE.fr)}</p>
+      <div class="row" style="justify-content:center">
+        ${pre?"":`<button class="btn btn-gold" data-action="adhan-stop">${icon("volumeX","ic-sm")} ${L("إيقاف الصوت","Arrêter le son")}</button>`}
+        <button class="btn btn-ghost" data-action="adhan-dismiss">${icon("check","ic-sm")} ${L("تقبّل الله","Fermer")}</button>
+      </div></div>`;
+    b.classList.remove("hidden");
+  }
+  if(navigator.vibrate) navigator.vibrate(pre?[160,90,160]:[300,120,300,120,450]);
+  if(!pre) adhanPlay();
+  else salatChime();
+  try{
+    if("Notification" in window&&Notification.permission==="granted")
+      new Notification(pre
+        ? L("اقترب وقت صلاة ","Prière de ")+prayerName(pr.key)
+        : L("حان وقت صلاة ","Heure de la prière de ")+prayerName(pr.key),
+        {body:L(ADHAN_PLACE.ar,ADHAN_PLACE.fr)+" — "+pr.time,icon:"icon.svg",tag:"adhan-"+pr.key});
+  }catch(e){}
+}
+let adhanLastDay="";
+function adhanTick(){
+  const now=Date.now(), st=adhanState();
+  document.querySelectorAll("[data-adhan-countdown]")
+    .forEach(el=>el.textContent=adhanCountdownText(now));
+  const nx=nextPrayer(now);
+  document.querySelectorAll("[data-adhan-next]").forEach(el=>el.textContent=prayerName(nx.key));
+  document.querySelectorAll("[data-adhan-next-time]").forEach(el=>el.textContent=nx.time);
+  const p=algiersParts(new Date(now)), dayId=p.y+"-"+p.m+"-"+p.d;
+  if(adhanLastDay&&adhanLastDay!==dayId&&(route==="home"||route==="adhan"||route==="tasbih"))
+    render(); /* day rollover: refresh today's table */
+  adhanLastDay=dayId;
+  if(!st.enabled) return;
+  const sched=prayerSchedule(p.y,p.m,p.d);
+  for(const pr of sched){
+    if(pr.key==="sunrise"||!st.prayers[pr.key]) continue;
+    const id=pr.dateKey+":"+pr.key;
+    if(now>=pr.at&&now<pr.at+90000&&st.lastFired!==id){
+      st.lastFired=id; save(); adhanFire(pr,false);
+    }
+    if(st.pre10&&now>=pr.at-600000&&now<pr.at-510000&&st.lastPre!==id){
+      st.lastPre=id; save(); adhanFire(pr,true);
+    }
+  }
+}
+setInterval(adhanTick,1000);
+
+/* ---------- adhan-weather-v14: قياس الحرارة والطقس — عين الحجل ---------- */
+/* Live weather from Open-Meteo (free, no key) for Ain El Hadjel;
+   last result cached in localStorage for offline display. */
+const WEATHER_URL="https://api.open-meteo.com/v1/forecast?latitude=35.67&longitude=3.8815"+
+  "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m"+
+  "&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code"+
+  "&timezone=Africa%2FAlgiers";
+const WEATHER_CACHE_KEY="imc_weather_ain_el_hadjel";
+const WMO_LABELS={0:["سماء صافية","Ciel dégagé","sun"],1:["صافٍ غالبًا","Plutôt dégagé","sun"],
+  2:["غائم جزئيًا","Partiellement nuageux","cloudSun"],3:["غائم","Couvert","cloud"],
+  45:["ضباب","Brouillard","cloud"],48:["ضباب متجمد","Brouillard givrant","cloud"],
+  51:["رذاذ خفيف","Bruine légère","rain"],53:["رذاذ","Bruine","rain"],55:["رذاذ كثيف","Bruine dense","rain"],
+  56:["رذاذ متجمد","Bruine verglaçante","rain"],57:["رذاذ متجمد كثيف","Bruine verglaçante dense","rain"],
+  61:["مطر خفيف","Pluie légère","rain"],63:["مطر","Pluie","rain"],65:["مطر غزير","Pluie forte","rain"],
+  66:["مطر متجمد","Pluie verglaçante","rain"],67:["مطر متجمد غزير","Pluie verglaçante forte","rain"],
+  71:["ثلج خفيف","Neige légère","snow"],73:["ثلج","Neige","snow"],75:["ثلج كثيف","Neige forte","snow"],
+  77:["حبيبات ثلج","Grains de neige","snow"],
+  80:["زخات مطر خفيفة","Averses légères","rain"],81:["زخات مطر","Averses","rain"],82:["زخات مطر عنيفة","Averses violentes","rain"],
+  85:["زخات ثلج","Averses de neige","snow"],86:["زخات ثلج كثيفة","Averses de neige fortes","snow"],
+  95:["عاصفة رعدية","Orage","storm"],96:["عاصفة رعدية مع برد","Orage avec grêle","storm"],
+  99:["عاصفة رعدية شديدة مع برد","Orage violent avec grêle","storm"]};
+const wmoInfo=code=>WMO_LABELS[code]||[L("طقس متغير","Temps variable"),"Temps variable","cloud"];
+const wmoLabel=code=>{ const w=wmoInfo(code); return fr()?w[1]:w[0]; };
+const wmoIcon=code=>wmoInfo(code)[2];
+let weatherData=null, weatherLoading=false, weatherError=false;
+try{ const c=JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY)||"null");
+  if(c&&c.data&&c.data.current) weatherData=c; }catch(e){}
+async function weatherRefresh(force=false){
+  if(weatherLoading) return;
+  if(!force&&weatherData&&Date.now()-weatherData.at<30*60000) return;
+  weatherLoading=true;
+  try{
+    const res=await fetch(WEATHER_URL);
+    if(!res.ok) throw new Error("http "+res.status);
+    const data=await res.json();
+    if(!data||!data.current) throw new Error("bad data");
+    weatherData={at:Date.now(),data}; weatherError=false;
+    try{ localStorage.setItem(WEATHER_CACHE_KEY,JSON.stringify(weatherData)); }catch(e){}
+  }catch(e){ weatherError=true; }
+  weatherLoading=false;
+  document.querySelectorAll("[data-weather-card]").forEach(el=>{
+    el.outerHTML=weatherCard(el.dataset.weatherCard==="compact");
+  });
+}
+const fmtTemp=v=>v==null||isNaN(v)?"—":Math.round(v)+"°";
+function weatherCard(compact=false){
+  const head=`<div class="row between"><h3>${icon("thermometer","ic-sm")} ${L("قياس الحرارة والطقس","Température et météo")}</h3>
+    <button class="chip" data-action="weather-refresh" aria-label="${L("تحديث الطقس","Actualiser")}">
+      ${icon("reset","ic-sm")} ${weatherLoading?L("جارٍ التحديث…","Actualisation…"):L("تحديث","Actualiser")}</button></div>
+    <p class="meta">${icon("pin","ic-sm")} ${L(ADHAN_PLACE.ar,ADHAN_PLACE.fr)}</p>`;
+  if(!weatherData){
+    return `<section class="card weather-card" data-weather-card="${compact?"compact":"full"}"
+      aria-label="${L("قياس الحرارة والطقس","Température et météo")}">${head}
+      <p class="meta">${weatherError
+        ? L("تعذّر جلب الطقس الآن — تحقق من الاتصال ثم اضغط تحديث.","Météo indisponible — vérifiez la connexion puis actualisez.")
+        : L("جارٍ جلب حرارة عين الحجل الآن…","Chargement de la température…")}</p></section>`;
+  }
+  const d=weatherData.data, c=d.current;
+  const todayMax=d.daily&&d.daily.temperature_2m_max?d.daily.temperature_2m_max[0]:null;
+  const todayMin=d.daily&&d.daily.temperature_2m_min?d.daily.temperature_2m_min[0]:null;
+  const updated=new Intl.DateTimeFormat(fr()?"fr-DZ":"ar-DZ",
+    {hour:"2-digit",minute:"2-digit",timeZone:"Africa/Algiers"}).format(new Date(weatherData.at));
+  let extra="";
+  if(!compact){
+    /* next hours from current Algiers hour */
+    const p=algiersParts();
+    const nowKey=p.y+"-"+String(p.m).padStart(2,"0")+"-"+String(p.d).padStart(2,"0")+
+      "T"+String(p.H).padStart(2,"0")+":00";
+    let idx=d.hourly?d.hourly.time.indexOf(nowKey):-1; if(idx<0) idx=0;
+    const hours=d.hourly?d.hourly.time.slice(idx,idx+8).map((tm,i)=>({
+      hour:tm.slice(11,16),temp:d.hourly.temperature_2m[idx+i],code:d.hourly.weather_code[idx+i]})):[];
+    const days=d.daily?d.daily.time.slice(0,5).map((tm,i)=>({
+      label:i===0?L("اليوم","Aujourd'hui")
+        :new Intl.DateTimeFormat(fr()?"fr-DZ":"ar-DZ",{weekday:"short",timeZone:"Africa/Algiers"})
+          .format(new Date(tm+"T12:00:00+01:00")),
+      max:d.daily.temperature_2m_max[i],min:d.daily.temperature_2m_min[i],
+      code:d.daily.weather_code[i]})):[];
+    extra=`<h4>${L("الساعات القادمة","Prochaines heures")}</h4>
+    <div class="weather-hours">${hours.map(h=>`<div class="weather-hour">
+      <span dir="ltr">${h.hour}</span>${icon(wmoIcon(h.code),"ic-sm")}
+      <strong>${fmtTemp(h.temp)}</strong></div>`).join("")}</div>
+    <h4>${L("توقعات 5 أيام","Prévisions 5 jours")}</h4>
+    <div class="weather-days">${days.map(dy=>`<div class="weather-day">
+      <span>${esc(dy.label)}</span>${icon(wmoIcon(dy.code),"ic-sm")}
+      <span class="meta">${esc(wmoLabel(dy.code))}</span>
+      <strong dir="ltr">${fmtTemp(dy.min)} / ${fmtTemp(dy.max)}</strong></div>`).join("")}</div>`;
+  }
+  return `<section class="card weather-card" data-weather-card="${compact?"compact":"full"}"
+    aria-label="${L("قياس الحرارة والطقس","Température et météo")}">${head}
+    <div class="weather-now">
+      <span class="weather-ic">${icon(wmoIcon(c.weather_code),"ic-lg")}</span>
+      <span class="weather-temp" dir="ltr">${fmtTemp(c.temperature_2m)}<small>C</small></span>
+      <span class="weather-cond"><strong>${esc(wmoLabel(c.weather_code))}</strong>
+        <span class="meta">${L("المحسوسة","Ressenti")} ${fmtTemp(c.apparent_temperature)}</span></span>
+    </div>
+    <div class="stats weather-stats">
+      <div class="stat"><b dir="ltr">${fmtTemp(todayMax)}</b><span>${L("العظمى اليوم","Max du jour")}</span></div>
+      <div class="stat"><b dir="ltr">${fmtTemp(todayMin)}</b><span>${L("الصغرى اليوم","Min du jour")}</span></div>
+      <div class="stat"><b>${c.relative_humidity_2m==null?"—":Math.round(c.relative_humidity_2m)+"%"}</b><span>${L("الرطوبة","Humidité")}</span></div>
+      <div class="stat"><b dir="ltr">${c.wind_speed_10m==null?"—":Math.round(c.wind_speed_10m)}</b><span>${L("الرياح كم/سا","Vent km/h")}</span></div>
+    </div>
+    ${extra}
+    <p class="meta">${weatherError
+      ? L("تعذّر التحديث — تُعرض آخر بيانات محفوظة من الساعة ","Actualisation impossible — dernières données de ")
+      : L("آخر تحديث: الساعة ","Mis à jour à ")}${updated} • ${L("المصدر: Open-Meteo","Source : Open-Meteo")}</p>
+  </section>`;
+}
+
 /* ---------- Events ---------- */
 document.addEventListener("click", e=>{
   const nav=e.target.closest("[data-nav]");
@@ -2197,6 +2713,38 @@ document.addEventListener("click", e=>{
         ?L("فُعّلت إشعارات المتصفح للتذكير.","Notifications activées.")
         :L("لم تُمنح صلاحية الإشعارات — سيظهر التذكير داخل التطبيق.","Permission refusée.")));
       break; }
+    case "adhan-toggle": { const st=adhanState(); st.enabled=!st.enabled;
+      if(!st.enabled){ adhanStop(); adhanHideBanner(); }
+      save(); render(); toast(st.enabled?L("فُعّل الأذان في أوقات الصلاة — عين الحجل.","Adhan activé.")
+        :L("أُوقف الأذان.","Adhan désactivé.")); break; }
+    case "adhan-unlock": { const st=adhanState(); st.enabled=true;
+      const a=adhanEnsureAudio(); a.src=ADHAN_SOURCES[0]; a.volume=0;
+      const done=()=>{ st.unlocked=true; save(); render();
+        toast(L("فُعّل صوت الأذان — سيرنّ في أوقات الصلاة بإذن الله.","Son de l'adhan activé.")); };
+      const p=a.play();
+      if(p&&p.then) p.then(()=>{ a.pause(); a.currentTime=0; a.volume=st.volume; done(); })
+        .catch(()=>{ st.unlocked=true; save(); render();
+          toast(L("اضغط «استمع للأذان الآن» مرة واحدة لتفعيل الصوت.","Touchez « Écouter l'adhan » une fois.")); });
+      else done();
+      if("Notification" in window&&Notification.permission==="default")
+        Notification.requestPermission().catch(()=>{});
+      break; }
+    case "adhan-test": { const st=adhanState(); st.unlocked=true; save();
+      if(adhanPlaying) adhanStop(); else adhanPlay(); break; }
+    case "adhan-stop": adhanStop(); adhanHideBanner(); break;
+    case "adhan-dismiss": adhanStop(); adhanHideBanner();
+      toast(L("تقبّل الله صلاتكم.","Qu'Allah accepte votre prière.")); break;
+    case "adhan-mode": { const st=adhanState(); st.mode=btn.dataset.v==="short"?"short":"full";
+      save(); render(); break; }
+    case "adhan-pre10": { const st=adhanState(); st.pre10=!st.pre10; save(); render();
+      toast(st.pre10?L("سيذكّرك التطبيق قبل الصلاة بـ10 دقائق.","Rappel 10 minutes avant activé.")
+        :L("أُوقف التنبيه قبل الصلاة.","Rappel désactivé.")); break; }
+    case "adhan-prayer": { const st=adhanState(); const k=btn.dataset.v;
+      st.prayers[k]=!st.prayers[k]; save(); render(); break; }
+    case "weather-refresh": weatherRefresh(true); break;
+    case "color-theme": setColorTheme(btn.dataset.v); render();
+      toast(btn.dataset.v==="pink"?L("أصبح لون التطبيق ورديًا.","Couleur rose activée.")
+        :L("أصبح لون التطبيق أخضر.","Couleur verte activée.")); break;
     case "member-post-open": openMemberPostForm(); break;
     case "member-post-edit": { const p=db.memberPosts.find(x=>x.id===id);
       if(p&&me()&&p.authorId===me().id) openMemberPostForm(p); break; }
@@ -2316,10 +2864,13 @@ document.addEventListener("submit", async e=>{
     else if(kind==="register") await doRegister(fd);
     else if(kind==="login") await doLogin(fd);
     else if(kind==="profile"&&serverMode()){
-      const r=await serverAction("/api/me",{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")},"PATCH");
+      const r=await serverAction("/api/me",{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio"),gender:str("gender")},"PATCH");
+      if(str("gender")) setColorTheme(str("gender")==="female"?"pink":"green");
       if(r) toast("حُفظ ملفك الشخصي على الخادم المركزي."); }
     else if(kind==="profile"){ const u=me();
-      Object.assign(u,{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")});
+      Object.assign(u,{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio"),
+        gender:["male","female"].includes(str("gender"))?str("gender"):""});
+      if(u.gender) setColorTheme(u.gender==="female"?"pink":"green");
       save(); render(); toast("حُفظ ملفك الشخصي."); }
     else if(kind==="member-post"&&serverMode()){
       const guestName=id?"":readGuestName(str); if(guestName===null) return;
@@ -2484,7 +3035,8 @@ document.addEventListener("submit", async e=>{
     else if(kind==="settings"&&isAdmin()){
       db.settings={about:str("about"),facebook:str("facebook"),instagram:str("instagram"),
         youtube:str("youtube"),tiktok:str("tiktok"),whatsapp:str("whatsapp"),email:str("email"),
-        phone:str("phone"),address:str("address"),joinOpen:!!fd.get("joinOpen")};
+        phone:str("phone"),address:str("address"),joinOpen:!!fd.get("joinOpen"),
+        leaderName:str("leaderName")||"قويدري وليد",deputyName:str("deputyName")||"معمري محمد"};
       save(); render(); toast("حُفظت الإعدادات."); }
   }catch(err){ console.error(err); toast("حدث خطأ — حاول مرة أخرى."); }
 });
@@ -2500,6 +3052,11 @@ document.addEventListener("input", e=>{
     const lab=document.getElementById("tasbihIntervalLabel");
     if(lab) lab.textContent=(st.intervalMs/1000).toFixed(1)+" "+L("ثانية","s");
     if(tasbihTimer) startTasbihAuto(); }
+  if(e.target.id==="adhanVolume"){
+    const st=adhanState(); st.volume=Math.max(0,Math.min(1,(+e.target.value||0)/100)); save();
+    const lab=document.getElementById("adhanVolumeLabel");
+    if(lab) lab.textContent=Math.round(st.volume*100)+"%";
+    if(adhanAudio) adhanAudio.volume=st.volume; }
   if(e.target.id==="searchInput"){ searchQuery=e.target.value;
     const box=document.getElementById("searchResults");
     if(box) box.innerHTML=searchResultsHtml(); }
@@ -2700,6 +3257,6 @@ function startServerSync(){
 document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
 document.getElementById("favicon").href=window.IMC_LOGO;
 applyLang(); applyTheme(storedTheme() || (systemPrefersDark() ? "dark" : "light"), false);
-render(); refreshInstallBtn(); startServerSync();
+applyColorTheme(); render(); refreshInstallBtn(); startServerSync(); weatherRefresh();
 setTimeout(()=>document.getElementById("splash").classList.add("done"),1600);
 document.getElementById("splash").addEventListener("click",e=>e.currentTarget.classList.add("done"));

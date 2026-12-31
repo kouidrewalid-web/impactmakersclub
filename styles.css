@@ -659,3 +659,83 @@ html[data-theme="dark"] .tone-rose{background:#3d1a24;color:#fda4af}
 .server-status{font-size:.82em;opacity:.9}
 .server-status.online{color:#b7f0c9}
 [data-theme="dark"] .server-status.online{color:#7fe3a8}
+
+/* adhan-weather-v14: adhan/prayer times + temperature (Ain El Hadjel) */
+.adhan-card,.weather-card{margin:16px 0;border:1.5px solid var(--gold-light);
+  background:linear-gradient(160deg,var(--surface-2),var(--card))}
+.adhan-card h3,.weather-card h3{margin:0}
+.adhan-card .meta,.weather-card .meta{text-align:center}
+.adhan-next{text-align:center;font-size:clamp(20px,5.5vw,28px);font-weight:800;
+  color:var(--heading);margin:8px 0 2px}
+.adhan-next strong{color:var(--gold);margin-inline-start:8px}
+.adhan-times{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+@media(max-width:560px){.adhan-times{grid-template-columns:repeat(2,1fr)}}
+.adhan-time{display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 8px;
+  border-radius:16px;background:var(--surface);border:1.5px solid var(--border)}
+.adhan-time span{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--heading)}
+.adhan-time strong{font-size:21px;color:var(--ink)}
+.adhan-time small{color:var(--gold);font-weight:800}
+.adhan-time.next{border-color:var(--gold);background:linear-gradient(160deg,var(--surface-2),var(--card));
+  box-shadow:0 0 0 2px var(--gold-light)}
+.adhan-unlock{text-align:center;border:1.5px dashed var(--gold);border-radius:16px;
+  padding:14px;margin:12px 0}
+#adhanBanner{position:fixed;inset:0;z-index:131;display:flex;align-items:center;justify-content:center;
+  padding:18px;background:rgba(4,35,20,.62)}
+#adhanBanner.hidden{display:none}
+.weather-now{display:flex;align-items:center;justify-content:center;gap:14px;margin:8px 0 4px;flex-wrap:wrap}
+.weather-ic{color:var(--gold);display:flex}
+.weather-temp{font-size:clamp(40px,11vw,58px);font-weight:900;color:var(--heading);line-height:1}
+.weather-temp small{font-size:.45em;color:var(--gold)}
+.weather-cond{display:flex;flex-direction:column;gap:2px}
+.weather-cond strong{font-size:18px;color:var(--heading)}
+.weather-stats{grid-template-columns:repeat(4,1fr);margin-top:10px}
+@media(max-width:560px){.weather-stats{grid-template-columns:repeat(2,1fr)}}
+.weather-card h4{margin:16px 0 8px;color:var(--heading)}
+.weather-hours{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px}
+.weather-hour{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:4px;
+  padding:10px 12px;border-radius:14px;background:var(--surface);border:1.5px solid var(--border);
+  color:var(--gold)}
+.weather-hour span{color:var(--muted);font-size:13px}
+.weather-hour strong{color:var(--ink)}
+.weather-days{display:flex;flex-direction:column;gap:8px}
+.weather-day{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;
+  background:var(--surface);border:1.5px solid var(--border);color:var(--gold)}
+.weather-day>span:first-child{font-weight:800;color:var(--heading);min-width:64px}
+.weather-day .meta{flex:1;text-align:start}
+.weather-day strong{color:var(--ink)}
+
+/* adhan-weather-v14: green for men / pink for women + leadership */
+html[data-color="pink"]{
+  --green-900:#5b1030;--green-800:#8e1e4f;--green-700:#c2185b;--green-100:#fde3ee;
+  --gold:#d6336c;--gold-light:#f8bbd0;--cream:#fdf3f7;--ink:#2c1a22;--muted:#7a5a68;
+  --border:#f0d3de;--heading:#8e1e4f;--link:#c2185b;--gold-ink:#9d174d;
+  --tag-border:#f3b8cf;--tag-gold-bg:#fde3ee;--shadow:0 6px 24px rgba(91,16,48,.14);
+  --stat-b:#fbe7f0;--progress-bg:#f6dbe6;--chat-thread-a:#fff7fa;--chat-thread-b:#fdeef4;
+  --unread-bg:#fff7fa;--surface-2:#fffafd;
+}
+html[data-color="pink"][data-theme="dark"]{
+  --green-100:#3d1626;--cream:#170b12;--ink:#f7eaf0;--muted:#c4a3b2;
+  --card:#241019;--surface:#241019;--surface-2:#2d1520;--border:#472636;
+  --heading:#f8bbd0;--link:#f48fb1;--gold-ink:#f8bbd0;
+  --tag-border:#6e2b47;--tag-gold-bg:#3d1626;--stat-a:#2a121e;--stat-b:#331826;
+  --progress-bg:#3d1d2c;--chat-thread-a:#1d0e16;--chat-thread-b:#170b12;--unread-bg:#2d1520;
+}
+.avatar.gender-male{box-shadow:0 0 0 2.5px #0a6b3a}
+.avatar.gender-female{background:linear-gradient(145deg,#f48fb1,#c2185b);color:#fff;
+  box-shadow:0 0 0 2.5px #ec407a}
+.color-theme-card{margin:16px 0}
+.color-theme-card .meta{text-align:center}
+.color-dot{display:inline-block;width:14px;height:14px;border-radius:50%;margin-inline-end:6px;
+  vertical-align:-2px;border:2px solid rgba(0,0,0,.15)}
+.dot-green{background:#0a6b3a}.dot-pink{background:#ec407a}
+.leadership-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:6px 0 8px}
+@media(max-width:560px){.leadership-grid{grid-template-columns:1fr}}
+.leader-card{display:flex;align-items:center;gap:14px;text-align:start;width:100%;
+  background:linear-gradient(160deg,var(--surface-2),var(--card));
+  border:1.5px solid var(--gold-light);border-radius:20px;padding:16px;
+  box-shadow:0 3px 12px rgba(4,51,29,.08);color:var(--ink);font:inherit}
+button.leader-card:hover{border-color:var(--gold)}
+.leader-info{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.leader-info strong{font-size:19px;color:var(--heading)}
+.leadership-tag{display:inline-flex;align-items:center;gap:5px}
+.person-badges{display:flex;flex-direction:column;gap:5px;align-items:flex-end}

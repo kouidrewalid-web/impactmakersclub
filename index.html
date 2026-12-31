@@ -8,6 +8,8 @@
 (function(){try{var th=localStorage.getItem("imc_theme");
 if(th!=="dark"&&th!=="light")th=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";
 document.documentElement.dataset.theme=th;
+var ct=localStorage.getItem("imc_color_theme");
+document.documentElement.dataset.color=ct==="pink"?"pink":"green";
 var m=document.getElementById("themeColor");if(m)m.content=th==="dark"?"#0b1510":"#064e2b";
 }catch(e){document.documentElement.dataset.theme="light";}})();
 </script>
@@ -69,6 +71,7 @@ var m=document.getElementById("themeColor");if(m)m.content=th==="dark"?"#0b1510"
   </div>
 </div>
 
+<div id="adhanBanner" class="hidden" role="alertdialog" aria-label="الأذان — حان وقت الصلاة"></div>
 <div id="salatBanner" class="hidden" role="alertdialog" aria-label="تذكير الصلاة على النبي"></div>
 <div id="toast" class="hidden" role="status"></div>
 <div id="printArea"></div>

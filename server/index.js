@@ -31,6 +31,8 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const DB_FILE = path.join(DATA_DIR, "db.json");
 let db;
 try { db = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch { db = seed(); save(); }
+/* automatic joining: previously pending members become active */
+(db.users || []).forEach(u => { if (u.status === "pending") u.status = "active"; });
 function save() {
   const tmp = DB_FILE + ".tmp-" + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(db));
@@ -64,7 +66,7 @@ function checkPassword(password, salt, hash) {
   const h = crypto.scryptSync(password, salt, 64).toString("hex");
   return h.length === hash.length && crypto.timingSafeEqual(Buffer.from(h), Buffer.from(hash));
 }
-const publicUser = u => ({ id: u.id, name: u.name, email: u.email, phone: u.phone || "", wilaya: u.wilaya || "", bio: u.bio || "", role: u.role, status: u.status, memberNo: u.memberNo, createdAt: u.createdAt, lastSeen: u.lastSeen || null });
+const publicUser = u => ({ id: u.id, name: u.name, email: u.email, phone: u.phone || "", wilaya: u.wilaya || "", bio: u.bio || "", role: u.role, status: u.status, gender: u.gender || "", memberNo: u.memberNo, createdAt: u.createdAt, lastSeen: u.lastSeen || null });
 const actorKey = a => a.kind === "user" ? "u:" + a.user.id : "g:" + a.guest.id;
 const actorName = a => a.kind === "user" ? a.user.name : a.guest.name;
 function notify(userId, title, body, extra) {
@@ -175,7 +177,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/me" && req.method === "GET") { if (!needAuth()) return; return send(res, 200, bootstrap(a).me ? { ok: true, ...bootstrap(a).me } : { ok: true }); }
     if (p === "/api/me" && req.method === "PATCH") {
       if (!needUser()) return;
-      Object.assign(a.user, { name: str(body.name, 80) || a.user.name, phone: str(body.phone, 30), wilaya: str(body.wilaya, 60), bio: str(body.bio, 500), lastSeen: now() });
+      Object.assign(a.user, { name: str(body.name, 80) || a.user.name, phone: str(body.phone, 30), wilaya: str(body.wilaya, 60), bio: str(body.bio, 500), gender: ["male", "female"].includes(body.gender) ? body.gender : (body.gender === "" ? "" : a.user.gender || ""), lastSeen: now() });
       save(); return send(res, 200, { ok: true, user: publicUser(a.user) });
     }
     /* auth */
@@ -187,10 +189,11 @@ const server = http.createServer(async (req, res) => {
       const first = db.users.length === 0;
       const { salt, hash } = hashPassword(password);
       const user = { id: ++db.seq.user, name, email, phone: str(body.phone, 30), wilaya: str(body.wilaya, 60), bio: "", salt, passHash: hash,
-        role: first ? "admin" : "member", status: first ? "active" : "pending",
+        gender: ["male", "female"].includes(body.gender) ? body.gender : "",
+        role: first ? "admin" : "member", status: "active", /* automatic joining */
         memberNo: "IMC-" + String(db.seq.user).padStart(4, "0"), createdAt: now(), lastSeen: now() };
       db.users.push(user);
-      if (!first) notifyAdmins(user.id, "طلب انضمام جديد", `${name} طلب الانضمام إلى النادي.`);
+      if (!first) notifyAdmins(user.id, "عضو جديد", `${name} انضم إلى النادي تلقائيًا وأصبح عضوًا نشطًا.`);
       save();
       return send(res, 201, { ok: true, token: sign({ sub: "u:" + user.id }), user: publicUser(user), first });
     }
