@@ -1,5 +1,9 @@
 "use strict";
-/* auto-sync-v16: automatic public-relay sync of posts/members for everyone.
+/* everyone-visible-v17: EVERY visitor/installer (even anonymous, no
+   account/name) broadcasts presence with a stable device identity and
+   appears in the friends list of all users; installed-app + active-now
+   badges, recently-active sorting, all-users count.
+   auto-sync-v16: automatic public-relay sync of posts/members for everyone.
    auto-update-v15: installed PWA auto-updates (version.json check +
    service-worker updatefound/controllerchange, one guarded reload) and an
    honest local-mode banner until the central server is deployed.
@@ -283,6 +287,17 @@ function guestId(){
 }
 const actorId = () => { const u=me(); return u?u.id:guestId(); };
 const savedGuestName = () => localStorage.getItem(GUEST_NAME_KEY)||"";
+/* everyone-visible-v17: stable anonymous identity for every installer */
+function deviceShortNo(id){ let h=0; const str=String(id||guestId());
+  for(let i=0;i<str.length;i++) h=(h*31+str.charCodeAt(i))>>>0;
+  return 1000+(h%9000); }
+const anonDisplayName = id => lang==="fr" ? "Utilisateur du club "+deviceShortNo(id)
+  : "مستخدم النادي "+deviceShortNo(id);
+const isInstalledApp = () => { try{
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone===true
+    || localStorage.getItem("imc_installed")==="1"; }catch(e){ return false; } };
+const myDisplayName = () => { const u=me(); return u?u.name:(savedGuestName()||anonDisplayName()); };
 function rememberGuestName(name){ try{ localStorage.setItem(GUEST_NAME_KEY,name); }catch(e){} }
 /* guest chat profile: stable guest id in this browser + editable display name */
 function ensureGuestProfile(name){
@@ -307,12 +322,13 @@ function identityByKey(key){
   if(key.startsWith("u:")){ const u=db.users.find(x=>x.id===+key.slice(2));
     return u?{key,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",lastSeen:u.lastSeen||null}:null; }
   if(key.startsWith("g:")){ const g=(db.guests||[]).find(x=>x.id===key.slice(2));
-    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest"),lastSeen:g?(g.lastSeen||null):null}; }
+    return {key,kind:"guest",id:key.slice(2),name:g?g.name:t("guest"),role:g?(g.relayRole||"guest"):"guest",installed:!!(g&&g.installed),anonymous:!!(g&&g.anonymous),gender:g?(g.gender||""):"",wilaya:g?(g.wilaya||""):"",lastSeen:g?(g.lastSeen||null):null}; }
   return null;
 }
 const allIdentities = () => [
-  ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",lastSeen:u.lastSeen||null})),
-  ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,lastSeen:g.lastSeen||null}))
+  ...db.users.map(u=>({key:"u:"+u.id,kind:"user",id:u.id,name:u.name,role:u.role,status:u.status,wilaya:u.wilaya||"",gender:u.gender||"",installed:!!u.installed,lastSeen:u.lastSeen||null})),
+  ...(db.guests||[]).map(g=>({key:"g:"+g.id,kind:"guest",id:g.id,name:g.name,role:g.relayRole||"guest",
+    wilaya:g.wilaya||"",gender:g.gender||"",installed:!!g.installed,anonymous:!!g.anonymous,lastSeen:g.lastSeen||null}))
 ];
 /* presence: honest lastSeen in this browser copy (not real cross-device online) */
 function touchPresence(){
@@ -1024,7 +1040,9 @@ const unreadFrom = (meKey,otherKey) => (db.messages||[]).filter(m=>m.from===othe
 function unreadChatCount(){ const k=myChatKey();
   return (db.messages||[]).filter(m=>m.to===k&&!m.read).length; }
 const roleBadge = x => x.kind==="guest"
-  ? `<span class="tag">${icon("user","ic-sm")} ${esc(t("guest"))}</span>`
+  ? (x.role==="admin" ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
+    : x.role==="member" ? `<span class="tag">${icon("userCheck","ic-sm")} ${lang==="fr"?"Membre":"عضو"}</span>`
+    : `<span class="tag">${icon("user","ic-sm")} ${esc(t("guest"))}</span>`)
   : x.role==="admin"
   ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
   : x.status==="pending" ? `<span class="tag">${lang==="fr"?"En attente":"بانتظار القبول"}</span>`
@@ -1070,7 +1088,8 @@ function contactsHtml(query){
     .sort((a,b)=>{
       if(a.last&&b.last) return new Date(b.last.at)-new Date(a.last.at);
       if(a.last) return -1; if(b.last) return 1;
-      return a.x.name.localeCompare(b.x.name,"ar"); });
+      return (new Date(b.x.lastSeen||0)-new Date(a.x.lastSeen||0))
+        || a.x.name.localeCompare(b.x.name,"ar"); });
   if(!rows.length) return `<div class="empty">${icon("users","ic-lg")}<br>${
     allIdentities().length<=1
       ? (lang==="fr"?"Aucune autre personne pour le moment. Toute personne, inscrite ou visiteuse, apparaîtra ici pour discuter avec elle."
@@ -1080,7 +1099,7 @@ function contactsHtml(query){
     <button class="chat-row ${unread?"unread":""}" data-nav="chat" data-arg="${esc(x.key)}">
       <span class="avatar-wrap"><span class="avatar${genderClassForKey(x.key)}">${esc(initials(x.name))}</span>${presenceDot(x)}</span>
       <span class="chat-row-main">
-        <span class="chat-row-top"><strong>${esc(x.name)}</strong>${roleBadge(x)}
+        <span class="chat-row-top"><strong>${esc(x.name)}</strong>${roleBadge(x)}${installedBadge(x)}${activeBadge(x)}
           ${last?`<span class="chat-time">${sameDay(last.at,new Date().toISOString())?fmtTime(last.at):fmtDay(last.at)}</span>`:""}</span>
         ${presenceLabel(x)?`<span class="presence-label ${isRecentlyActive(x)?"active":""}">${esc(presenceLabel(x))}</span>`:""}
         <span class="chat-preview">${last
@@ -1619,7 +1638,7 @@ function personCard(u,mode=""){
       <span class="person-info"><strong>${esc(u.name)}</strong>
         <span class="meta">${u.wilaya?esc(u.wilaya)+" • ":""}${friendCount(u.id)} ${esc(t("friends"))}${mutual?` • ${mutual} ${L("صديق مشترك","ami(s) en commun")}`:""}</span>
         ${u.bio?`<span class="meta person-bio">${esc(u.bio.slice(0,90))}</span>`:""}
-      </span><span class="person-badges">${leadershipBadge(u.name)}${roleBadge({kind:"user",role:u.role,status:u.status})}</span>
+      </span><span class="person-badges">${leadershipBadge(u.name)}${roleBadge({kind:"user",role:u.role,status:u.status})}${installedBadge(u)}${activeBadge({lastSeen:u.lastSeen})}</span>
     </button>
     ${mode==="requests"
       ? `<div class="request-actions">
@@ -1633,18 +1652,20 @@ function personCard(u,mode=""){
 function guestCard(g){
   const key="g:"+g.id, mine=myChatKey()===key;
   const posts=db.memberPosts.filter(p=>p.authorKey===key).length;
+  const ident={kind:"guest",role:g.relayRole||"guest",installed:!!g.installed,lastSeen:g.lastSeen};
   return `<article class="card person-card">
     <button class="person-main" data-nav="profile" data-arg="${esc(key)}">
-      <span class="avatar-wrap"><span class="avatar lg" aria-hidden="true">${esc(initials(g.name))}</span>${presenceDot({lastSeen:g.lastSeen})}</span>
+      <span class="avatar-wrap"><span class="avatar lg${genderClassForKey(key)}" aria-hidden="true">${esc(initials(g.name))}</span>${presenceDot({lastSeen:g.lastSeen})}</span>
       <span class="person-info"><strong>${esc(g.name)}</strong>
-        <span class="meta">${posts} ${L("منشور","publication(s)")}</span>
-      </span>${roleBadge({kind:"guest"})}
+        <span class="meta">${posts} ${L("منشور","publication(s)")}${g.wilaya?" • "+esc(g.wilaya):""}</span>
+        ${presenceLabel({lastSeen:g.lastSeen})?`<span class="presence-label ${isRecentlyActive({lastSeen:g.lastSeen})?"active":""}">${esc(presenceLabel({lastSeen:g.lastSeen}))}</span>`:""}
+      </span><span class="person-badges">${leadershipBadge(g.name)}${roleBadge(ident)}${installedBadge(ident)}${activeBadge(ident)}</span>
     </button>
     <div class="row person-actions">${mine
       ? `<span class="tag gold">${L("أنت","Vous")}</span>`
       : `<button class="btn btn-gold btn-sm" data-nav="chat" data-arg="${esc(key)}">${icon("chat","ic-sm")} ${L("مراسلة","Message")}</button>
-         <button class="btn btn-ghost btn-sm" data-nav="profile" data-arg="${esc(key)}">${icon("user","ic-sm")} ${L("الملف والمنشورات","Profil")}</button>`}
-    </div></article>`;
+         <button class="btn btn-ghost btn-sm" data-nav="profile" data-arg="${esc(key)}">${icon("user","ic-sm")} ${L("الملف والمنشورات","Profil")}</button>
+         ${g.anonymous?`<span class="meta">${L("مستخدم دون حساب بعد","Utilisateur sans compte pour le moment")}</span>`:""}`}</div></article>`;
 }
 async function shareAppLink(){
   const url=location.href.split("#")[0];
@@ -1665,13 +1686,19 @@ function viewPeople(){
     .map(r=>db.users.find(x=>x.id===r.from)).filter(Boolean):[];
   const myFriends=u?friendsOf(u.id).map(id=>db.users.find(x=>x.id===id)).filter(Boolean):[];
   const q=normalizeAr(peopleQuery);
+  const byRecent=(a,b)=>(new Date(b.lastSeen||0)-new Date(a.lastSeen||0))
+    || String(a.name).localeCompare(String(b.name),"ar");
   const discover=db.users.filter(x=>!u||x.id!==u.id)
     .filter(x=>!q||normalizeAr(x.name+" "+(x.wilaya||"")+" "+(x.bio||"")+" "+
-      (x.role==="admin"?"مسؤول":x.status==="pending"?"بانتظار القبول":"عضو")).includes(q))
-    .sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+      (x.role==="admin"?"مسؤول":x.status==="pending"?"بانتظار القبول":"عضو")+
+      (x.installed?" مثبّت التطبيق":"")).includes(q))
+    .sort(byRecent);
   const discoverGuests=(db.guests||[]).filter(g=>"g:"+g.id!==myChatKey())
-    .filter(g=>!q||normalizeAr(g.name+" زائر").includes(q))
-    .sort((a,b)=>a.name.localeCompare(b.name,"ar"));
+    .filter(g=>!q||normalizeAr(g.name+" زائر عضو مستخدم النادي "+(g.wilaya||"")+
+      (g.installed?" مثبّت التطبيق":"")+(g.anonymous?" دون حساب":"")).includes(q))
+    .sort(byRecent);
+  const totalUsers=allIdentities().length;
+  const activeNow=allIdentities().filter(x=>isRecentlyActive(x)).length;
   
   const tabs=[["discover",t("discoverPeople"),"users"],
     ["requests",`${t("friendRequests")}${incoming.length?` (${incoming.length})`:""}`,"userPlus"],
@@ -1701,7 +1728,7 @@ function viewPeople(){
           placeholder="${L("ابحث عن عضو بالاسم أو الولاية…","Rechercher un membre…")}" aria-label="${esc(t("search"))}"></div>
       ${suggestions.length?`<h3 class="search-group">${icon("sparkles","ic-sm")} ${esc(t("suggestions"))}</h3>
         <div class="grid">${suggestions.map(x=>personCard(x)).join("")}</div>`:""}
-      ${(rest.length+discoverGuests.length)?`<h3 class="search-group">${icon("users","ic-sm")} ${L("كل الأعضاء والزوار","Tous les membres et visiteurs")} (${discover.length+discoverGuests.length})</h3>
+      ${(rest.length+discoverGuests.length)?`<h3 class="search-group">${icon("users","ic-sm")} ${L("كل مستخدمي التطبيق","Tous les utilisateurs de l'application")} (${discover.length+discoverGuests.length})</h3>
         <div class="grid">${rest.map(x=>personCard(x)).join("")}${discoverGuests.map(g=>guestCard(g)).join("")}</div>`
         :`<div class="empty">${icon("users","ic-lg")}<br>${allIdentities().length<=1
           ?L("لا أشخاص آخرون بعد في هذه النسخة — شارك رابط التطبيق لدعوة الأعضاء.","Aucune autre personne pour le moment — partagez le lien de l'application.")
@@ -1711,7 +1738,12 @@ function viewPeople(){
       <h2 class="section" style="margin:0">${icon("users")} ${esc(t("people"))}</h2>
       <button class="btn btn-gold btn-sm" data-action="share-app">${icon("share","ic-sm")} ${L("مشاركة رابط التطبيق","Partager le lien de l'application")}</button>
     </div>
-    <p class="meta" style="margin:6px 0 12px">${L("يظهر هنا كل من انضم: القيادة والأعضاء (الانضمام تلقائي فور إنشاء الحساب) والزوار — ويمكنك مراسلة أي شخص.","Toutes les personnes apparaissent ici et vous pouvez écrire à chacune.")}</p>
+    <p class="meta" style="margin:6px 0 12px">${L("يظهر هنا كل من يستخدم التطبيق أو ثبّته: القيادة والأعضاء والزوار وحتى من لم ينشئ حسابًا بعد — مرتّبين بالأحدث نشاطًا، ويمكنك مراسلة أي شخص.","Toutes les personnes qui utilisent ou ont installé l'application apparaissent ici.")}</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <span class="tag gold">${icon("users","ic-sm")} ${L("كل مستخدمي التطبيق","Tous les utilisateurs")}: ${totalUsers}</span>
+      <span class="tag active-tag">${icon("check","ic-sm")} ${L("نشطون الآن","Actifs maintenant")}: ${activeNow}</span>
+      <span class="tag">${icon("download","ic-sm")} ${L("أنت تظهر للجميع تلقائيًا","Vous apparaissez automatiquement pour tous")}</span>
+    </div>
     ${leadershipHtml()}
     <div class="tabs" role="tablist">${tabs.map(([k,label,ic])=>
       `<button class="chip ${peopleTab===k?"active":""}" data-people-tab="${k}">${icon(ic,"ic-sm")} ${esc(label)}</button>`).join("")}</div>
@@ -2156,8 +2188,16 @@ function genderClassFor(userId){
 }
 function genderClassForKey(key){
   if(key&&String(key).startsWith("u:")) return genderClassFor(+String(key).slice(2));
+  if(key&&String(key).startsWith("g:")){ const g=(db.guests||[]).find(x=>x.id===String(key).slice(2));
+    if(g&&g.gender==="female") return " gender-female";
+    if(g&&g.gender==="male") return " gender-male"; }
   return "";
 }
+/* everyone-visible-v17: badges for every app user */
+function installedBadge(x){ return x&&x.installed
+  ? `<span class="tag gold">${icon("download","ic-sm")} ${L("مثبّت التطبيق","Application installée")}</span>` : ""; }
+function activeBadge(x){ return isRecentlyActive(x)
+  ? `<span class="tag active-tag">${icon("check","ic-sm")} ${L("نشط الآن","Actif maintenant")}</span>` : ""; }
 const leaderName=()=>(db.settings&&db.settings.leaderName)||"قويدري وليد";
 const deputyName=()=>(db.settings&&db.settings.deputyName)||"معمري محمد";
 function leadershipRoleOf(name){
@@ -3124,6 +3164,8 @@ window.addEventListener("beforeinstallprompt", e => {
 });
 window.addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
+  try{ localStorage.setItem("imc_installed","1"); }catch(e){}
+  if(typeof relayPresence==="function") relayPresence(true);
   refreshInstallBtn();
   toast(lang==="fr" ? "Application installée." : "تم تثبيت التطبيق.");
 });
@@ -3323,7 +3365,7 @@ const relayEnabled=()=>!serverMode();
 let relayOnline=null, relayLastPoll=0, relaySeen=new Set(), relayQueue=[], relayBusy=false, relayPresenceAt=0;
 try{ relaySeen=new Set(JSON.parse(localStorage.getItem("imc_relay_seen")||"[]")); }catch(e){}
 const relayDevice=()=>guestId();
-const relayName=()=>{ const u=me(); return u?u.name:(savedGuestName()||""); };
+const relayName=()=>myDisplayName();
 const b64enc=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
 const b64dec=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 let relayKeyP=null;
@@ -3362,12 +3404,16 @@ async function relayFlush(){
 function relaySaveSeen(){ try{ localStorage.setItem("imc_relay_seen",
   JSON.stringify([...relaySeen].slice(-500))); }catch(e){} }
 function relayPresence(force){
-  const name=relayName(); if(!name||name.length<2||!relayEnabled()) return;
-  const now=Date.now(); if(!force&&now-relayPresenceAt<5*60*1000) return;
+  if(!relayEnabled()) return;
+  const now=Date.now(); if(!force&&now-relayPresenceAt<150*1000) return;
   relayPresenceAt=now; const u=me();
-  relayPublish("member_presence",{name:relayStr(name,60),
-    role:u?u.role:"guest",gender:u?(u.gender||""):"",
-    wilaya:u?relayStr(u.wilaya||"",60):"",lastSeen:new Date().toISOString()});
+  const named=!!u||savedGuestName().length>=2;
+  relayPublish("member_presence",{name:relayStr(relayName(),60),
+    role:u?u.role:"guest",
+    gender:u?(u.gender||""):(storedColorTheme()==="pink"?"female":storedColorTheme()==="green"?"male":""),
+    wilaya:u?relayStr(u.wilaya||"",60):"",
+    installed:isInstalledApp(),anonymous:!named,
+    lastSeen:new Date().toISOString()});
 }
 const relayPostData=p=>({relayId:p.relayId||(p.relayId="rp_"+uid()+uid()),
   title:relayStr(p.title,160),body:relayStr(p.body,4000),
@@ -3397,14 +3443,20 @@ const relayPublishInitiative=i=>{ if(!i) return;
     goals:relayStr(i.goals||"",2000),location:relayStr(i.location||"",160),
     authorName:relayStr(initiativeAuthor(i),60),createdAt:i.createdAt}); };
 function relayUpsertMember(ev){
-  const d=ev.data||{}, name=relayStr(d.name,60).trim(); if(name.length<2) return false;
+  const d=ev.data||{};
+  let name=relayStr(d.name,60).trim();
+  if(name.length<2) name=anonDisplayName(ev.deviceId);
   if(ev.deviceId===relayDevice()) return false;
   const gid="relay_"+String(ev.deviceId).replace(/[^A-Za-z0-9_-]/g,"").slice(0,40);
   let g=(db.guests||[]).find(x=>x.id===gid);
   if(!g){ g={id:gid,name,createdAt:ev.at,lastSeen:d.lastSeen||ev.at,
-    relayRole:d.role||"guest",gender:d.gender||"",wilaya:d.wilaya||""}; db.guests.push(g); return true; }
+    relayRole:d.role||"guest",gender:d.gender||"",wilaya:d.wilaya||"",
+    installed:!!d.installed,anonymous:!!d.anonymous}; db.guests.push(g); return true; }
+  /* same device identity: anonymous name upgrades to real name on register */
   g.name=name; g.lastSeen=d.lastSeen||ev.at; g.relayRole=d.role||g.relayRole;
-  g.gender=d.gender||g.gender; g.wilaya=d.wilaya||g.wilaya; return true;
+  g.gender=d.gender||g.gender; g.wilaya=d.wilaya||g.wilaya;
+  if(d.installed) g.installed=true;
+  g.anonymous=!!d.anonymous; return true;
 }
 function relayMerge(ev){
   if(!ev||ev.v!==1||!ev.eventId||relaySeen.has(ev.eventId)) return false;
@@ -3501,10 +3553,10 @@ function startRelaySync(){
   relayPresence(true);
   relayPoll();
   setInterval(()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); } },15000);
-  window.addEventListener("focus",()=>relayPoll());
-  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) relayPoll(); });
+  window.addEventListener("focus",()=>{ relayPoll(); relayPresence(false); });
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); } });
 }
-window.__imcRelay={merge:relayMerge,encrypt:relayEncrypt,decrypt:relayDecrypt,
+window.__imcRelay={merge:relayMerge,encrypt:relayEncrypt,decrypt:relayDecrypt,anonName:anonDisplayName,installed:isInstalledApp,myName:myDisplayName,
   publish:relayPublish,presence:relayPresence,topic:RELAY_TOPIC};
 
 /* ---------- Init ---------- */

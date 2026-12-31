@@ -744,3 +744,7 @@ button.leader-card:hover{border-color:var(--gold)}
 .local-mode-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px auto 0;max-width:1100px;padding:10px 14px;border:1px solid var(--gold,#c9a227);border-radius:14px;background:var(--surface,#fff8e6);color:var(--text,#123);font-weight:600}
 .local-mode-banner.hidden{display:none}
 .local-mode-close{margin-inline-start:auto;background:none;border:none;font-size:22px;line-height:1;cursor:pointer;color:inherit;padding:2px 8px}
+
+/* everyone-visible-v17 */
+.tag.active-tag{background:#dcfce7;border-color:#86efac;color:#166534}
+html[data-theme="dark"] .tag.active-tag{background:#052e16;border-color:#166534;color:#4ade80}
