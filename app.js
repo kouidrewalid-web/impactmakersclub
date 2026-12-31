@@ -1,5 +1,8 @@
 "use strict";
-/* notify-friends-v18: comment/reaction/friend notifications for every identity;
+/* auto-update-all-v19: verified/strengthened automatic update for every
+   installed user (version sync fix, 2-min checks, updated toast, manual
+   check button + current version in Account, data preserved).
+   notify-friends-v18: comment/reaction/friend notifications for every identity;
    anyone can comment/react and send friend requests to publisher/any user.
    everyone-visible-v17: EVERY visitor/installer (even anonymous, no
    account/name) broadcasts presence with a stable device identity and
@@ -1312,7 +1315,7 @@ function viewAccount(){
         <p class="meta">الانضمام تلقائي: تصبح عضوًا نشطًا فور إنشاء حسابك دون انتظار قبول.</p>
         <p class="meta">${serverMode()?"يُحفظ حسابك على الخادم المركزي ويعمل من أي هاتف.":"يُحفظ حسابك في هذا المتصفح فقط — اربط الخادم المركزي من الأسفل ليعمل من كل الهواتف."}</p>
       </form>`:`<div class="empty">باب الانضمام مغلق حاليًا.</div>`}
-    </section></div>${colorThemeCard()}${leadershipHtml()}${serverCard()}`;
+    </section></div>${colorThemeCard()}${leadershipHtml()}${serverCard()}${updateCard()}`;
   }
   const myActs=db.activities.filter(a=>a.registrations.some(r=>r.userId===u.id));
   const myInits=db.initiatives.filter(i=>i.team.includes(u.id));
@@ -1364,7 +1367,7 @@ function viewAccount(){
     <div class="row" style="margin-top:18px">
       ${isAdmin()?`<button class="btn btn-gold" data-nav="admin">${icon("shield","ic-sm")} لوحة الإدارة</button>`:""}
       <button class="btn btn-danger" data-action="logout">${esc(t("logout"))}</button>
-    </div>${colorThemeCard()}${serverCard()}`;
+    </div>${colorThemeCard()}${serverCard()}${updateCard()}`;
 }
 async function doRegister(fd){
   if(serverMode()){
@@ -2778,6 +2781,7 @@ document.addEventListener("click", e=>{
       if(expandedReactions.has(key)) expandedReactions.delete(key); else expandedReactions.add(key);
       render(); break; }
     case "share-app": shareAppLink(); break;
+    case "check-update": pokeUpdateCheckManual(); break;
     case "open-friend-requests": peopleTab="requests"; go("people"); break;
     case "open-friends": peopleTab="friends"; go("people"); break;
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
@@ -3298,27 +3302,36 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اختر <strong>«إضافة إلى الشاشة الرئيسية»</strong>.</li>
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
-/* ---------- auto-update-v15: التحديث التلقائي لكل من ثبّت التطبيق ---------- */
-const APP_VERSION="imc-v15";
-let updateReloading=false;
+/* ---------- auto-update-all-v19: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
+const APP_VERSION="imc-v19";
+let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
   try{ if(sessionStorage.getItem("imc_reloaded_for")===newVersion) return;
-    sessionStorage.setItem("imc_reloaded_for",newVersion); }catch(e){}
+    sessionStorage.setItem("imc_reloaded_for",newVersion);
+    localStorage.setItem("imc_just_updated",newVersion); }catch(e){}
   updateReloading=true;
+  try{ save(); }catch(e){}
   toast(L("يوجد تحديث جديد — جارٍ تحديث التطبيق تلقائيًا…","Mise à jour disponible — actualisation…"));
   setTimeout(()=>location.reload(),1200);
 }
-async function checkForAppUpdate(){
+async function checkForAppUpdate(manual){
   try{
     const res=await fetch("version.json?t="+Date.now(),{cache:"no-store"});
-    if(!res.ok) return false;
+    if(!res.ok){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); return false; }
     const data=await res.json().catch(()=>null);
     if(data&&data.version&&data.version!==APP_VERSION){ reloadForUpdate(data.version); return true; }
-  }catch(e){}
+    if(manual) toast(L("التطبيق محدّث — أنت على أحدث نسخة ("+APP_VERSION+").","Application à jour ("+APP_VERSION+")."));
+  }catch(e){ if(manual) toast(L("تعذّر التحقق من التحديثات — تحقق من الاتصال.","Vérification impossible.")); }
   return false;
 }
+function pokeUpdateCheckManual(){ if(swRegistration) swRegistration.update().catch(()=>{}); checkForAppUpdate(true); }
 window.__imcVersion=APP_VERSION; window.__imcCheckUpdate=checkForAppUpdate;
+try{ const ju=localStorage.getItem("imc_just_updated");
+  if(ju){ localStorage.removeItem("imc_just_updated");
+    setTimeout(()=>toast(L("تم تحديث التطبيق تلقائيًا إلى أحدث نسخة.","Application mise à jour automatiquement.")),1600); }
+}catch(e){}
+function pokeUpdateCheck(){ if(swRegistration) swRegistration.update().catch(()=>{}); checkForAppUpdate(); }
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   let hadController=!!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange",()=>{
@@ -3327,6 +3340,7 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   window.addEventListener("load", async () => {
     try{
       const reg=await navigator.serviceWorker.register("sw.js");
+      swRegistration=reg;
       const watch=worker=>{ if(!worker) return;
         worker.addEventListener("statechange",()=>{
           if(worker.state==="installed"&&navigator.serviceWorker.controller)
@@ -3334,17 +3348,27 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")){
         }); };
       watch(reg.installing);
       reg.addEventListener("updatefound",()=>watch(reg.installing));
-      const poke=()=>{ reg.update().catch(()=>{}); checkForAppUpdate(); };
-      setTimeout(poke,3000);
-      setInterval(()=>{ if(!document.hidden) poke(); },5*60*1000);
-      window.addEventListener("focus",poke);
-      document.addEventListener("visibilitychange",()=>{ if(!document.hidden) poke(); });
+      setTimeout(pokeUpdateCheck,1500);
+      setInterval(()=>{ if(!document.hidden) pokeUpdateCheck(); },2*60*1000);
+      window.addEventListener("focus",pokeUpdateCheck);
+      document.addEventListener("visibilitychange",()=>{ if(!document.hidden) pokeUpdateCheck(); });
+      window.addEventListener("online",pokeUpdateCheck);
     }catch(err){ console.warn("SW registration failed", err); }
   });
 } else {
-  setTimeout(checkForAppUpdate,3000);
-  setInterval(()=>{ if(!document.hidden) checkForAppUpdate(); },5*60*1000);
-  window.addEventListener("focus",checkForAppUpdate);
+  setTimeout(checkForAppUpdate,1500);
+  setInterval(()=>{ if(!document.hidden) checkForAppUpdate(); },2*60*1000);
+  window.addEventListener("focus",()=>checkForAppUpdate());
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) checkForAppUpdate(); });
+  window.addEventListener("online",()=>checkForAppUpdate());
+}
+function updateCard(){
+  return `<section class="card form-card" style="margin-top:16px">
+    <h3>${icon("download","ic-sm")} ${L("تحديث التطبيق","Mise à jour")}</h3>
+    <p class="meta">${L("النسخة الحالية","Version actuelle")}: <strong dir="ltr">${APP_VERSION}</strong></p>
+    <p class="meta">${L("يتحقق التطبيق من التحديثات تلقائيًا عند الفتح وكل دقيقتين وعند العودة إليه، ويحدّث نفسه دون حذف بياناتك أو تسجيل خروجك.","Vérification automatique toutes les 2 minutes, sans perte de données.")}</p>
+    <button type="button" class="btn btn-gold" data-action="check-update">${icon("download","ic-sm")} ${L("التحقق من التحديثات","Vérifier les mises à jour")}</button>
+  </section>`;
 }
 
 
