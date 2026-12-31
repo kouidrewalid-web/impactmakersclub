@@ -197,3 +197,21 @@ h2.section .ic-svg{color:var(--gold)}
 .search-group{display:flex;align-items:center;gap:7px;margin:20px 0 10px}
 .search-result{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:start;width:100%;font:inherit}
 .search-result strong{color:var(--green-800);font-size:17px}
+
+/* Icon polish: consistent sizing, alignment, active states */
+.ic-svg{display:inline-block;vertical-align:-.18em}
+.btn .ic-svg,.chip .ic-svg,.tag .ic-svg,.like-btn .ic-svg{vertical-align:-.18em}
+.tag{display:inline-flex;align-items:center;gap:5px}
+.icon-btn{transition:background .18s,border-color .18s,transform .18s}
+.icon-btn:hover{background:rgba(232,207,122,.22);border-color:var(--gold-light)}
+.icon-btn:active{transform:scale(.96)}
+#bottomnav button{transition:color .18s}
+#bottomnav button .ic{padding:3px 14px;border-radius:999px;transition:background .18s,transform .18s}
+#bottomnav button.active .ic{background:var(--green-100);color:var(--green-800);transform:none}
+#bottomnav button.active{color:var(--green-800)}
+.chip{transition:background .18s,color .18s,border-color .18s}
+.chip.active .ic-svg{color:var(--gold-light)}
+.like-btn{transition:border-color .18s,background .18s,color .18s,transform .12s}
+.like-btn:active{transform:scale(.96)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.empty .ic-lg{display:block;margin:0 auto 8px}
