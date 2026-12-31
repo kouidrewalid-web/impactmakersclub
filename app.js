@@ -1,5 +1,6 @@
 "use strict";
-/* members-visible-v12: every joined person (admin/member/pending/guest) visible in
+/* central-backend-v13: central server (server/) + frontend sync; local fallback.
+   members-visible-v12: every joined person (admin/member/pending/guest) visible in
    directory + search + chat contacts, wall defaults to "all" for everyone,
    guest profiles, share-app-link button.
    salat-reminder-v11: blessings-on-the-Prophet reminder alarm (interval, chime,
@@ -509,6 +510,8 @@ function toggleReaction(kind,id,value){
   normalizeReactions(item);
   expandedReactions.delete(kind+":"+id);
   save(); render();
+  if(serverMode()&&item.serverId){ const val=item.reactions[aid]||null;
+    (async()=>{ try{ await ensureGuestToken(); await api(`/api/${kind==="post"?"posts":"initiatives"}/${item.serverId}/reaction`,{method:"POST",body:{value:val}}); await syncFromServer(); }catch(e){ toast(e.message); } })(); }
 }
 function socialShortcuts(){
   const u=me(), unread=unreadChatCount(), pending=pendingIncomingCount();
@@ -1080,7 +1083,8 @@ function viewChatThread(){
     <button class="btn btn-gold" data-nav="messages">${esc(t("messages"))}</button></div>`;
   let changed=false;
   (db.messages||[]).forEach(m=>{ if(m.from===other.key&&m.to===mine.key&&!m.read){ m.read=true; changed=true; } });
-  if(changed) save();
+  if(changed){ save();
+    if(serverMode()) api("/api/messages/read",{method:"POST",body:{from:other.key}}).catch(()=>{}); }
   const ms=chatMsgs(mine.key,other.key);
   let lastDay="";
   const bubbles=ms.map(m=>{
@@ -1112,7 +1116,17 @@ function viewChatThread(){
     </form>
   </section>`;
 }
-function sendChatMessage(otherKey,text){
+async function sendChatMessage(otherKey,text){
+  if(serverMode()){
+    const mine0=myIdentity(); if(!mine0){ toast(L("اختر اسمك أولًا لبدء المحادثة.","Choisissez votre nom d'abord.")); return false; }
+    text=String(text||"").trim().slice(0,1000); if(!text) return false;
+    try{ await ensureGuestToken();
+      await api("/api/messages",{method:"POST",body:{to:otherKey,text}});
+      await syncFromServer(false); render();
+      const input=document.querySelector('.chat-send input[name="text"]'); if(input) input.focus();
+      return true;
+    }catch(e){ toast(e.message); return false; }
+  }
   const mine=myIdentity();
   if(!mine){ toast(lang==="fr"?"Choisissez d'abord votre nom pour discuter.":"اختر اسمك أولًا لبدء المحادثة."); return false; }
   const other=identityByKey(otherKey);
@@ -1185,9 +1199,9 @@ function viewAccount(){
         <div class="field"><label>الولاية</label><input name="wilaya"></div>
         <div class="field"><label>كلمة المرور</label><input name="password" type="password" required minlength="6" autocomplete="new-password"></div>
         <button class="btn btn-gold" style="width:100%">إنشاء حسابي وطلب الانضمام</button>
-        <p class="meta">يُحفظ حسابك في هذا المتصفح فقط في النسخة المستقلة الحالية.</p>
+        <p class="meta">${serverMode()?"يُحفظ حسابك على الخادم المركزي ويعمل من أي هاتف.":"يُحفظ حسابك في هذا المتصفح فقط — اربط الخادم المركزي من الأسفل ليعمل من كل الهواتف."}</p>
       </form>`:`<div class="empty">باب الانضمام مغلق حاليًا.</div>`}
-    </section></div>`;
+    </section></div>${serverCard()}`;
   }
   const myActs=db.activities.filter(a=>a.registrations.some(r=>r.userId===u.id));
   const myInits=db.initiatives.filter(i=>i.team.includes(u.id));
@@ -1235,9 +1249,18 @@ function viewAccount(){
     <div class="row" style="margin-top:18px">
       ${isAdmin()?`<button class="btn btn-gold" data-nav="admin">${icon("shield","ic-sm")} لوحة الإدارة</button>`:""}
       <button class="btn btn-danger" data-action="logout">${esc(t("logout"))}</button>
-    </div>`;
+    </div>${serverCard()}`;
 }
 async function doRegister(fd){
+  if(serverMode()){
+    try{ const data=await api("/api/auth/register",{method:"POST",body:{name:fd.get("name").trim(),
+      email:fd.get("email").trim(),phone:(fd.get("phone")||"").trim(),wilaya:(fd.get("wilaya")||"").trim(),
+      password:fd.get("password")}});
+      setApiToken(data.token); resetSocialFilters(); await syncFromServer(false); go("account");
+      toast(data.first?"مرحبًا بك! أنت مسؤول النادي على الخادم المركزي.":"تم إنشاء حسابك — طلبك بانتظار قبول الإدارة.");
+    }catch(e){ toast(e.message); }
+    return;
+  }
   const name=fd.get("name").trim(), email=fd.get("email").trim().toLowerCase();
   if(db.users.some(u=>u.email===email)) return toast("يوجد حساب بهذا البريد أصلًا.");
   const salt=uid()+uid();
@@ -1251,6 +1274,13 @@ async function doRegister(fd){
   toast(first?"مرحبًا بك! أنت مسؤول هذه النسخة المحلية.":"تم إنشاء حسابك — طلبك بانتظار قبول الإدارة.");
 }
 async function doLogin(fd){
+  if(serverMode()){
+    try{ const data=await api("/api/auth/login",{method:"POST",body:{login:fd.get("login").trim(),password:fd.get("password")}});
+      setApiToken(data.token); resetSocialFilters(); await syncFromServer(false); go("account");
+      toast(`مرحبًا ${data.user.name.split(" ")[0]}`);
+    }catch(e){ toast(e.message); }
+    return;
+  }
   const login=fd.get("login").trim().toLowerCase();
   const u=db.users.find(x=>x.email===login||x.phone===login);
   if(!u) return toast("لا يوجد حساب بهذه البيانات في هذا المتصفح.");
@@ -1523,6 +1553,7 @@ function sendFriendRequest(otherId){
   if(existing&&existing.status==="pending"&&existing.from===otherId)
     return acceptFriendRequest(otherId);
   if(existing) return toast(L("يوجد طلب أو صداقة أصلًا.","Demande ou amitié déjà existante."));
+  if(serverMode()){ serverAction("/api/friends/request",{to:otherId}).then(r=>{ if(r) toast(L("أُرسل طلب الصداقة.","Demande d'ami envoyée.")); }); return; }
   db.friendRequests.push({id:++db.seq.friendRequest,from:u.id,to:otherId,status:"pending",
     createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
   notify(otherId,L("طلب صداقة جديد","Nouvelle demande d'ami"),
@@ -1531,6 +1562,7 @@ function sendFriendRequest(otherId){
 }
 function acceptFriendRequest(otherId){
   const u=me(); if(!u) return;
+  if(serverMode()){ serverAction("/api/friends/accept",{from:otherId}).then(r=>{ if(r) toast(L("أصبحتما صديقين.","Vous êtes maintenant amis.")); }); return; }
   const r=(db.friendRequests||[]).find(x=>x.from===otherId&&x.to===u.id&&x.status==="pending");
   if(!r) return;
   r.status="accepted"; r.updatedAt=new Date().toISOString();
@@ -2066,8 +2098,10 @@ document.addEventListener("click", e=>{
     case "register-activity": registerActivity(id); break;
     case "cancel-reg": cancelRegistration(id); break;
     case "join-team": { const i=db.initiatives.find(x=>x.id===id);
+      if(serverMode()&&i&&i.serverId){ serverAction(`/api/initiatives/${i.serverId}/team`,{action:"join"}); break; }
       if(i&&!i.team.includes(me().id)){ i.team.push(me().id); save(); render(); toast("انضممت إلى فريق العمل."); } break; }
     case "leave-team": { const i=db.initiatives.find(x=>x.id===id);
+      if(serverMode()&&i&&i.serverId){ serverAction(`/api/initiatives/${i.serverId}/team`,{action:"leave"}); break; }
       if(i){ i.team=i.team.filter(x=>x!==me().id); save(); render(); } break; }
     case "initiative-publish-open": openInitiativePublish(); break;
     case "initiative-edit": { const i=db.initiatives.find(x=>x.id===id);
@@ -2082,11 +2116,15 @@ document.addEventListener("click", e=>{
     case "open-friend-requests": peopleTab="requests"; go("people"); break;
     case "open-friends": peopleTab=me()?"friends":"discover"; go("people"); break;
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
+      if(serverMode()&&i&&i.serverId&&confirmDel("حذف هذا التعليق؟")){
+        serverAction(`/api/initiatives/${i.serverId}/comments/${+btn.dataset.comment}`,undefined,"DELETE"); break; }
       if(i&&me()&&confirmDel("حذف هذا التعليق؟")){
         const c=(i.comments||[]).find(x=>x.id===+btn.dataset.comment);
         if(c&&((c.userId&&c.userId===me().id)||isAdmin())){
           i.comments=i.comments.filter(x=>x.id!==c.id); save(); render(); } } break; }
     case "initiative-hide": case "initiative-show": { const i=db.initiatives.find(x=>x.id===id);
+      if(serverMode()&&i&&i.serverId&&isAdmin()){
+        serverAction("/api/initiatives/"+i.serverId,{status:act==="initiative-hide"?"hidden":"approved"},"PATCH"); break; }
       if(i&&isAdmin()){ i.status=act==="initiative-hide"?"hidden":"approved"; save(); render();
         toast(act==="initiative-hide"?"أُخفيت المبادرة عن الجميع.":"أصبحت المبادرة ظاهرة للجميع."); } break; }
     case "member-post-comments": {
@@ -2101,6 +2139,7 @@ document.addEventListener("click", e=>{
     case "friend-accept": acceptFriendRequest(id); break;
     case "friend-decline": case "friend-cancel": case "friend-remove": {
       const u=me(); if(!u) break;
+      if(serverMode()){ serverAction("/api/friends/"+id,undefined,"DELETE"); break; }
       const r=friendReq(u.id,id);
       if(r){ db.friendRequests=db.friendRequests.filter(x=>x.id!==r.id); save(); render();
         toast(act==="friend-remove"?L("أُزيل من قائمة الأصدقاء.","Retiré des amis.")
@@ -2111,11 +2150,13 @@ document.addEventListener("click", e=>{
       if(confirmDel(L("حظر هذا الشخص؟ لن يستطيع مراسلتك أو إرسال طلب صداقة.","Bloquer cette personne ?"))){
         db.friendRequests=(db.friendRequests||[]).filter(r=>!((r.from===u.id&&r.to===id)||(r.from===id&&r.to===u.id)));
         if(!iBlocked(u.id,id)) db.blocks.push({from:u.id,to:id,at:new Date().toISOString()});
-        save(); render(); toast(L("حُظر هذا الشخص.","Personne bloquée.")); }
+        save(); render(); toast(L("حُظر هذا الشخص.","Personne bloquée."));
+        if(serverMode()) serverAction("/api/friends/block",{to:id}); }
       break; }
     case "friend-unblock": { const u=me(); if(!u) break;
       db.blocks=(db.blocks||[]).filter(x=>!(x.from===u.id&&x.to===id));
-      save(); render(); toast(L("أُلغي الحظر.","Blocage levé.")); break; }
+      save(); render(); toast(L("أُلغي الحظر.","Blocage levé."));
+      if(serverMode()) serverAction("/api/friends/unblock",{to:id}); break; }
     case "tasbih-tap": tasbihIncrement(); break;
     case "tasbih-auto": if(tasbihTimer) stopTasbihAuto(); else startTasbihAuto(); break;
     case "tasbih-reset": { const st=tasbihState(); st.count=0; save(); updateTasbihDom();
@@ -2159,12 +2200,20 @@ document.addEventListener("click", e=>{
     case "member-post-open": openMemberPostForm(); break;
     case "member-post-edit": { const p=db.memberPosts.find(x=>x.id===id);
       if(p&&me()&&p.authorId===me().id) openMemberPostForm(p); break; }
+    case "server-disconnect": { try{ const bak=localStorage.getItem(LOCAL_BACKUP_KEY);
+        localStorage.removeItem(API_BASE_KEY); setApiToken("");
+        if(bak){ localStorage.setItem(DB_KEY,bak); localStorage.removeItem(LOCAL_BACKUP_KEY); }
+      }catch(e){} location.reload(); break; }
     case "member-post-delete": { const p=db.memberPosts.find(x=>x.id===id);
+      if(serverMode()&&p&&p.serverId&&(me()&&(p.authorId===me().id||isAdmin()))&&confirmDel("حذف هذا المنشور نهائيًا؟")){
+        serverAction("/api/posts/"+p.serverId,undefined,"DELETE").then(()=>{ if(route==="memberpost") go("wall"); }); break; }
       if(p&&me()&&(p.authorId===me().id||isAdmin())&&confirmDel("حذف هذا المنشور نهائيًا؟")){
         db.memberPosts=db.memberPosts.filter(x=>x.id!==id); save();
         if(route==="memberpost") go("wall"); else render(); toast("حُذف المنشور."); } break; }
     case "member-post-like": toggleReaction("post",id); break;
     case "comment-delete": { const p=db.memberPosts.find(x=>x.id===id);
+      if(serverMode()&&p&&p.serverId&&confirmDel("حذف هذا التعليق؟")){
+        serverAction(`/api/posts/${p.serverId}/comments/${+btn.dataset.comment}`,undefined,"DELETE"); break; }
       const c=p&&(p.comments||[]).find(x=>x.id===+btn.dataset.comment);
       if(p&&c&&me()&&((c.userId&&c.userId===me().id)||isAdmin())&&confirmDel("حذف هذا التعليق؟")){
         p.comments=p.comments.filter(x=>x.id!==c.id);
@@ -2180,18 +2229,23 @@ document.addEventListener("click", e=>{
           <input name="guestName" required minlength="2" maxlength="60" autocomplete="name" value="${esc(savedGuestName())}"></div>
         <button class="btn btn-gold" style="width:100%">${lang==="fr"?"Enregistrer":"حفظ"}</button></form>`); break;
     case "toggle-theme": applyTheme(currentTheme()==="dark"?"light":"dark",true); render(); break;
-    case "logout": db.sessionUserId=null; resetSocialFilters(); save(); go("home"); toast("تم تسجيل الخروج."); break;
+    case "logout": setApiToken(""); db.sessionUserId=null; resetSocialFilters(); save(); go("home"); toast("تم تسجيل الخروج."); break;
     case "mark-read": { const u=me();
+      if(serverMode()){ serverAction("/api/notifications/read-all",{}); break; }
       db.notifications.forEach(n=>{ if((n.audience==="all"||n.userId===u.id)&&!n.readBy.includes(u.id)) n.readBy.push(u.id); });
       save(); render(); break; }
     case "show-cert": showCertificate(id); break;
     case "print-cert": printCertificate(id); break;
     /* admin */
     case "user-status": { const u=db.users.find(x=>x.id===id);
+      if(serverMode()&&u){ serverAction("/api/admin/users/"+id,{status:btn.dataset.v},"PATCH")
+        .then(r=>{ if(r) toast("تم تحديث حالة العضو."); }); break; }
       if(u){ u.status=btn.dataset.v; save();
         if(u.status==="active") notify(u.id,"تم قبول عضويتك","مرحبًا بك في نادي صُنّاع الأثر. يمكنك الآن التسجيل في الأنشطة والانضمام لفرق المبادرات.");
         save(); render(); toast("تم تحديث حالة العضو."); } break; }
     case "user-role": { const u=db.users.find(x=>x.id===id);
+      if(serverMode()&&u){ serverAction("/api/admin/users/"+id,{role:"admin"},"PATCH")
+        .then(r=>{ if(r) toast("رُقّي العضو إلى مسؤول."); }); break; }
       if(u){ u.role="admin"; u.status="active"; save(); render(); toast("رُقّي العضو إلى مسؤول."); } break; }
     case "hours-open": openModal(`<h3>إضافة ساعات تطوع — ${esc(userName(id))}</h3>
       <form data-form="hours" data-id="${id}">
@@ -2209,6 +2263,8 @@ document.addEventListener("click", e=>{
         save(); attendanceForm(a); renderNav(); toast("سُجّل الحضور وأُضيفت ساعات التطوع."); } break; }
     case "initiative-open": openModal(initiativeForm(db.initiatives.find(i=>i.id===id)||{})); break;
     case "initiative-delete": { const i=db.initiatives.find(x=>x.id===id);
+      if(serverMode()&&i&&i.serverId&&confirmDel("حذف هذه المبادرة نهائيًا؟")){
+        serverAction("/api/initiatives/"+i.serverId,undefined,"DELETE").then(()=>{ if(route==="initiative") go("initiatives"); }); break; }
       if(i&&me()&&(i.createdBy===me().id||isAdmin())&&confirmDel("حذف هذه المبادرة نهائيًا؟")){
         db.initiatives=db.initiatives.filter(x=>x.id!==id); save();
         if(route==="initiative") go("initiatives"); else render(); toast("حُذفت المبادرة."); } break; }
@@ -2227,7 +2283,15 @@ document.addEventListener("submit", async e=>{
   const fd=new FormData(form), kind=form.dataset.form, id=+form.dataset.id||null;
   const num=k=>+(fd.get(k)||0), str=k=>(fd.get(k)||"").toString().trim();
   try{
-    if(kind==="salat-custom"){
+    if(kind==="server-settings"){
+      const url=str("apiUrl").replace(/\/+$/,"");
+      try{ if(url) localStorage.setItem(API_BASE_KEY,url); else localStorage.removeItem(API_BASE_KEY); }catch(e){}
+      if(!url){ toast(L("أُلغي رابط الخادم — وضع محلي.","Mode local.")); render(); }
+      else { toast(L("جارٍ الاتصال بالخادم المركزي…","Connexion au serveur…"));
+        const ok=await syncFromServer(false); render();
+        toast(ok?L("تم الاتصال بالخادم المركزي — سجّل دخولك أو أنشئ حسابك الآن.","Connecté au serveur central.")
+                :L("تعذّر الاتصال — تحقق من الرابط وأن الخادم يعمل.","Connexion impossible — vérifiez l'URL.")); } }
+    else if(kind==="salat-custom"){
       const st=salatState(), mins=Math.min(1440,Math.max(1,num("minutes")||0));
       if(!mins){ toast(L("اكتب عدد الدقائق.","Écrivez le nombre de minutes.")); return; }
       st.intervalMin=mins; st.enabled=true; st.pausedDate="";
@@ -2244,14 +2308,36 @@ document.addEventListener("submit", async e=>{
     else if(kind==="guest-chat-name"){
       const name=str("guestName").slice(0,60);
       if(name.length<2) return toast(lang==="fr"?"Écrivez votre nom pour discuter.":"اكتب اسمك لبدء المحادثة.");
-      ensureGuestProfile(name); closeModal();
+      ensureGuestProfile(name);
+      if(serverMode()){ try{ await ensureGuestToken(name); await syncFromServer(false); }catch(e){ toast(e.message); } }
+      closeModal();
       if(pendingChatKey){ const k=pendingChatKey; pendingChatKey=null; go("chat",k); } else go("messages");
       toast(lang==="fr"?`Bienvenue ${name} — la messagerie est ouverte à tous.`:`مرحبًا ${name} — المحادثات مفتوحة للجميع.`); }
     else if(kind==="register") await doRegister(fd);
     else if(kind==="login") await doLogin(fd);
+    else if(kind==="profile"&&serverMode()){
+      const r=await serverAction("/api/me",{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")},"PATCH");
+      if(r) toast("حُفظ ملفك الشخصي على الخادم المركزي."); }
     else if(kind==="profile"){ const u=me();
       Object.assign(u,{name:str("name"),phone:str("phone"),wilaya:str("wilaya"),bio:str("bio")});
       save(); render(); toast("حُفظ ملفك الشخصي."); }
+    else if(kind==="member-post"&&serverMode()){
+      const guestName=id?"":readGuestName(str); if(guestName===null) return;
+      const body=str("body"); if(!body) return toast(L("اكتب نص المنشور أولًا.","Écrivez d'abord votre publication."));
+      const title=str("title")||body.split("\n")[0].slice(0,80);
+      let image=""; const file=fd.get("imageFile");
+      if(file&&file.size){ try{ image=await compressImageFile(file); }
+        catch(e){ return toast("تعذّرت قراءة الصورة — اختر صورة أصغر."); } }
+      if(!image&&str("imageUrl")){ image=safeImg(str("imageUrl"));
+        if(!image) return toast("رابط الصورة غير صالح — استخدم رابطًا يبدأ بـ https://"); }
+      try{ await ensureGuestToken(guestName);
+        if(id){ const p=db.memberPosts.find(x=>x.id===id);
+          await api("/api/posts/"+p.serverId,{method:"PATCH",body:{title,body,...(fd.get("removeImage")?{image:""}:image?{image}:{})}});
+          toast("حُفظ تعديل منشورك على الخادم المركزي.");
+        } else { await api("/api/posts",{method:"POST",body:{title,body,image}});
+          newsTab="members"; wallFilter="all"; toast("نُشر منشورك — يراه الجميع الآن على كل الهواتف."); }
+        closeModal(); await syncFromServer(false); go("wall");
+      }catch(e){ toast(e.message); } }
     else if(kind==="member-post"){
       const guestName=id?"":readGuestName(str); if(guestName===null) return;
       if(!id&&!guestRateOk("post")) return;
@@ -2281,6 +2367,14 @@ document.addEventListener("submit", async e=>{
           return toast("مساحة التخزين في المتصفح ممتلئة — جرّب صورة أصغر أو دون صورة."); }
         closeModal(); newsTab="members"; wallFilter="all"; go("wall"); toast("نُشر منشورك بنجاح.");
       } }
+    else if(kind==="member-comment"&&serverMode()){
+      const guestName=readGuestName(str); if(guestName===null) return;
+      const p=db.memberPosts.find(x=>x.id===id), text=str("text");
+      if(!p||!text) return;
+      try{ await ensureGuestToken(guestName);
+        await api(`/api/posts/${p.serverId}/comments`,{method:"POST",body:{text}});
+        expandedComments.add(p.id); await syncFromServer(false); render(); toast("نُشر تعليقك.");
+      }catch(e){ toast(e.message); } }
     else if(kind==="member-comment"){
       const guestName=readGuestName(str); if(guestName===null) return;
       if(!guestRateOk("comment")) return;
@@ -2292,6 +2386,18 @@ document.addEventListener("submit", async e=>{
         notify(p.authorId,"تعليق جديد على منشورك",`علّق ${commentAuthor(c)} على منشورك «${p.title}».`);
       expandedComments.add(p.id);
       save(); render(); toast("نُشر تعليقك."); }
+    else if(kind==="initiative-publish"&&serverMode()){
+      const guestName=id?"":readGuestName(str); if(guestName===null) return;
+      const title=str("title"), description=str("description");
+      if(title.length<3||!description) return toast("اكتب عنوانًا ووصفًا للمبادرة.");
+      try{ await ensureGuestToken(guestName);
+        if(id){ const i=db.initiatives.find(x=>x.id===id);
+          await api("/api/initiatives/"+i.serverId,{method:"PATCH",body:{title,category:str("category"),description,goals:str("goals"),location:str("location")}});
+          closeModal(); await syncFromServer(false); render(); toast("حُفظ تعديل مبادرتك.");
+        } else { const data=await api("/api/initiatives",{method:"POST",body:{title,category:str("category"),description,goals:str("goals"),location:str("location")}});
+          closeModal(); await syncFromServer(false); go("initiative",data.initiative.id+100000);
+          toast("نُشرت مبادرتك — يراها الجميع الآن على كل الهواتف."); }
+      }catch(e){ toast(e.message); } }
     else if(kind==="initiative-publish"){
       const guestName=id?"":readGuestName(str); if(guestName===null) return;
       if(!id&&!guestRateOk("post")) return;
@@ -2314,6 +2420,14 @@ document.addEventListener("submit", async e=>{
           .forEach(a=>notify(a.id,"مبادرة جديدة منشورة",`نشر ${initiativeAuthor(init)} مبادرة جديدة: «${title}».`));
         save(); closeModal(); go("initiative",init.id);
         toast("نُشرت مبادرتك — يراها الجميع الآن."); } }
+    else if(kind==="initiative-comment"&&serverMode()){
+      const guestName=readGuestName(str); if(guestName===null) return;
+      const i=db.initiatives.find(x=>x.id===id), text=str("text");
+      if(!i||!text) return;
+      try{ await ensureGuestToken(guestName);
+        await api(`/api/initiatives/${i.serverId}/comments`,{method:"POST",body:{text}});
+        await syncFromServer(false); render(); toast("نُشر تعليقك.");
+      }catch(e){ toast(e.message); } }
     else if(kind==="initiative-comment"){
       const guestName=readGuestName(str); if(guestName===null) return;
       if(!guestRateOk("comment")) return;
@@ -2479,10 +2593,113 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   });
 }
 
+
+/* ---------- central-backend-v13: central server sync ----------
+   When a server URL is configured (config.js IMC_API_BASE, ?api=URL, or the
+   "رابط الخادم المركزي" field in Account), accounts/posts/initiatives/
+   messages/friends/notifications live on the central server and are shared
+   by everyone. With no URL the app keeps working in local per-browser mode. */
+const API_BASE_KEY="imc_api_base", API_TOKEN_KEY="imc_api_token", LOCAL_BACKUP_KEY="imc_local_backup";
+(function(){ try{ const q=new URLSearchParams(location.search).get("api");
+  if(q) localStorage.setItem(API_BASE_KEY,q.replace(/\/+$/,"")); }catch(e){} })();
+const apiBase=()=>{ try{ return (localStorage.getItem(API_BASE_KEY)||window.IMC_API_BASE||"").replace(/\/+$/,""); }catch(e){ return window.IMC_API_BASE||""; } };
+const serverMode=()=>!!apiBase();
+const apiToken=()=>{ try{ return localStorage.getItem(API_TOKEN_KEY)||""; }catch(e){ return ""; } };
+function setApiToken(tk){ try{ if(tk) localStorage.setItem(API_TOKEN_KEY,tk); else localStorage.removeItem(API_TOKEN_KEY); }catch(e){} }
+let serverOnline=null, serverSyncing=false, localNotifBase=null;
+async function api(path,opts={}){
+  const res=await fetch(apiBase()+path,{method:opts.method||"GET",
+    headers:{"Content-Type":"application/json",...(apiToken()?{Authorization:"Bearer "+apiToken()}:{})},
+    body:opts.body!==undefined?JSON.stringify(opts.body):undefined});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||("HTTP "+res.status));
+  return data;
+}
+function serverStatusText(){
+  if(!serverMode()) return L("وضع محلي — البيانات في هذا المتصفح فقط","Mode local");
+  return serverOnline===false ? L("تعذّر الاتصال بالخادم المركزي — يعمل محليًا مؤقتًا","Serveur injoignable")
+    : L("متصل بالخادم المركزي — البيانات مشتركة بين الجميع","Connecté au serveur central");
+}
+function updateServerIndicator(){
+  const bar=document.getElementById("devBar"); if(!bar) return;
+  let el=document.getElementById("serverStatus");
+  if(!el){ el=document.createElement("span"); el.id="serverStatus"; el.className="server-status"; bar.appendChild(el); }
+  el.textContent=" • "+serverStatusText();
+  el.classList.toggle("online",serverMode()&&serverOnline!==false);
+}
+const mapReactions=item=>{ item.reactions=item.reactions||{};
+  item.likes=Object.keys(item.reactions).map(k=>/^\d+$/.test(k)?+k:k); return item; };
+async function syncFromServer(renderAfter=true){
+  if(!serverMode()||serverSyncing) return false;
+  serverSyncing=true;
+  try{
+    const data=await api("/api/bootstrap");
+    try{ if(!localStorage.getItem(LOCAL_BACKUP_KEY))
+      localStorage.setItem(LOCAL_BACKUP_KEY,localStorage.getItem(DB_KEY)||""); }catch(e){}
+    if(localNotifBase===null) localNotifBase=(db.notifications||[]).filter(n=>n.id<100000);
+    db.users=data.users||[]; db.guests=data.guests||[];
+    db.memberPosts=(data.memberPosts||[]).map(p=>mapReactions({...p,id:p.id+100000,serverId:p.id}));
+    db.initiatives=(data.initiatives||[]).map(i=>mapReactions({...i,id:i.id+100000,serverId:i.id}));
+    db.messages=(data.messages||[]).map(m=>({...m,id:m.id+100000,serverId:m.id}));
+    db.friendRequests=data.friendRequests||[]; db.blocks=data.blocks||[];
+    db.notifications=[...localNotifBase,...(data.notifications||[]).map(n=>({...n,id:n.id+100000,serverId:n.id}))];
+    db.seq.memberPost=Math.max(db.seq.memberPost||0,...db.memberPosts.map(p=>p.id),0);
+    db.seq.initiative=Math.max(db.seq.initiative||0,...db.initiatives.map(i=>i.id),0);
+    db.seq.message=Math.max(db.seq.message||0,...db.messages.map(m=>m.id),0);
+    if(data.me&&data.me.kind==="user") db.sessionUserId=data.me.user.id;
+    else if(data.me&&data.me.kind==="guest"){ db.sessionUserId=null;
+      try{ localStorage.setItem(GUEST_ID_KEY,data.me.guest.id); }catch(e){}
+      rememberGuestName(data.me.guest.name); }
+    else if(apiToken()){ setApiToken(""); db.sessionUserId=null; }
+    serverOnline=true; save(); updateServerIndicator(); renderNav();
+    const ae=document.activeElement;
+    const typing=ae&&["INPUT","TEXTAREA","SELECT"].includes(ae.tagName)&&ae.value;
+    if(renderAfter&&!typing) render();
+    return true;
+  }catch(e){ serverOnline=false; updateServerIndicator(); return false; }
+  finally{ serverSyncing=false; }
+}
+async function ensureGuestToken(name){
+  if(!serverMode()||me()) return true;
+  const nm=(name||savedGuestName()||"").trim();
+  if(nm.length<2) return false;
+  if(apiToken()&&savedGuestName()===nm) return true;
+  const data=await api("/api/auth/guest",{method:"POST",body:{name:nm,guestId:guestId()}});
+  setApiToken(data.token);
+  try{ localStorage.setItem(GUEST_ID_KEY,data.guest.id); }catch(e){}
+  rememberGuestName(data.guest.name); ensureGuestProfile(data.guest.name);
+  return true;
+}
+async function serverAction(path,body,method="POST"){
+  if(!serverMode()) return null;
+  try{ const r=await api(path,{method,body}); await syncFromServer(); return r; }
+  catch(e){ toast(e.message||L("تعذّر الاتصال بالخادم المركزي.","Serveur injoignable.")); await syncFromServer(); return null; }
+}
+function serverCard(){
+  return `<section class="card form-card" style="margin-top:16px">
+    <h3>${icon("shield","ic-sm")} ${L("الخادم المركزي","Serveur central")}</h3>
+    <p class="meta" id="serverCardStatus">${esc(serverStatusText())}</p>
+    <form data-form="server-settings">
+      <div class="field"><label>${L("رابط الخادم المركزي","URL du serveur central")}</label>
+      <input name="apiUrl" dir="ltr" placeholder="https://impact-makers-club-server.onrender.com" value="${esc(apiBase())}"></div>
+      <div class="row"><button class="btn btn-gold">${L("حفظ والاتصال","Enregistrer et connecter")}</button>
+      ${serverMode()?`<button type="button" class="btn btn-ghost" data-action="server-disconnect">${L("فصل الخادم والعودة للوضع المحلي","Déconnecter")}</button>`:""}</div>
+      <p class="meta">${L("الصق رابط الخادم بعد نشره (انظر docs/DEPLOY_AR.md في GitHub). عند الاتصال تصبح الحسابات والمنشورات والرسائل وطلبات الصداقة مشتركة بين كل الهواتف. اتركه فارغًا للوضع المحلي.","Collez l'URL du serveur déployé pour partager les données entre tous les téléphones.")}</p>
+    </form></section>`;
+}
+function startServerSync(){
+  updateServerIndicator();
+  if(!serverMode()) return;
+  syncFromServer();
+  setInterval(()=>{ if(!document.hidden) syncFromServer(); },10000);
+  window.addEventListener("focus",()=>syncFromServer());
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) syncFromServer(); });
+}
+
 /* ---------- Init ---------- */
 document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
 document.getElementById("favicon").href=window.IMC_LOGO;
 applyLang(); applyTheme(storedTheme() || (systemPrefersDark() ? "dark" : "light"), false);
-render(); refreshInstallBtn();
+render(); refreshInstallBtn(); startServerSync();
 setTimeout(()=>document.getElementById("splash").classList.add("done"),1600);
 document.getElementById("splash").addEventListener("click",e=>e.currentTarget.classList.add("done"));

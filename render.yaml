@@ -1,0 +1,19 @@
+# Render Blueprint — free web service for the Impact Makers Club central server.
+# In Render: New + -> Blueprint -> select this repository, or create a Web
+# Service manually with Root Directory = server (see docs/DEPLOY_AR.md).
+services:
+  - type: web
+    name: impact-makers-club-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: "echo no build needed"
+    startCommand: "node index.js"
+    healthCheckPath: /api/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATA_DIR
+        value: /tmp/imc-data
+      - key: NODE_VERSION
+        value: "20"

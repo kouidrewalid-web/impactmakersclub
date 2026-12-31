@@ -1,0 +1,8 @@
+{
+  "name": "impact-makers-club-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Central backend for Impact Makers Club (zero dependencies, Node >= 20)",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node index.js" }
+}
