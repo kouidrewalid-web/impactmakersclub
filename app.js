@@ -169,6 +169,8 @@ function seed(){
     ],
     memberPosts:[],
     messages:[],
+    groups:[],
+    groupMessages:[],
     guests:[],
     friendRequests:[],
     blocks:[],
@@ -219,6 +221,8 @@ const save = () => { try{ localStorage.setItem(DB_KEY, JSON.stringify(db)); retu
 /* migrate older saved databases */
 if(!Array.isArray(db.memberPosts)) db.memberPosts=[];
 if(!Array.isArray(db.messages)) db.messages=[];
+if(!Array.isArray(db.groups)) db.groups=[]; /* group-chat-v25 */
+if(!Array.isArray(db.groupMessages)) db.groupMessages=[];
 if(!Array.isArray(db.guests)) db.guests=[];
 /* facebook-tasbih-v8 stores */
 if(!Array.isArray(db.friendRequests)) db.friendRequests=[];
@@ -243,6 +247,8 @@ const idKey = v => (typeof v==="number"||/^\d+$/.test(String(v))) ? "u:"+v : Str
 db.messages.forEach(m=>{ m.from=idKey(m.from); m.to=idKey(m.to); });
 (db.notifications||[]).forEach(n=>{ if(n.chatFrom!=null) n.chatFrom=idKey(n.chatFrom); });
 db.seq.message = db.seq.message || db.messages.reduce((m,x)=>Math.max(m,x.id||0),0);
+db.seq.group=db.seq.group||db.groups.reduce((m,x)=>Math.max(m,x.id||0),0);
+db.seq.groupMessage=db.seq.groupMessage||db.groupMessages.reduce((m,x)=>Math.max(m,x.id||0),0);
 db.seq.memberPost = db.seq.memberPost || db.memberPosts.length;
 db.seq.comment = db.seq.comment || 0;
 /* initiatives: direct publishing + interaction (likes/comments) */
@@ -437,7 +443,7 @@ function renderNav(){
   const chatUnread = unreadChatCount();
   const friendBadge = pendingIncomingCount();
   document.getElementById("bottomnav").innerHTML = items.map(([r,ic])=>
-    `<button data-nav="${r}" class="${(route===r||(r==="messages"&&route==="chat")||(r==="people"&&route==="profile")||(r==="more"&&["news","activities","initiatives","gallery","account","admin","notifications","search","activity","initiative","post","adhan"].includes(route)))?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}${r==="messages"&&chatUnread?`<span class="nav-badge">${chatUnread>99?"99+":chatUnread}</span>`:""}${r==="people"&&friendBadge?`<span class="nav-badge">${friendBadge>99?"99+":friendBadge}</span>`:""}</span>${esc(t(r))}</button>`).join("");
+    `<button data-nav="${r}" class="${(route===r||(r==="messages"&&(route==="chat"||route==="groupchat"))||(r==="people"&&route==="profile")||(r==="more"&&["news","activities","initiatives","gallery","account","admin","notifications","search","activity","initiative","post","adhan"].includes(route)))?"active":""}" aria-label="${esc(t(r))}"><span class="ic">${icon(ic)}${r==="messages"&&chatUnread?`<span class="nav-badge">${chatUnread>99?"99+":chatUnread}</span>`:""}${r==="people"&&friendBadge?`<span class="nav-badge">${friendBadge>99?"99+":friendBadge}</span>`:""}</span>${esc(t(r))}</button>`).join("");
   document.querySelector("[data-i18n=club]").textContent = t("club");
   document.querySelector("[data-i18n=install]").textContent = t("install");
   const sb=document.getElementById("searchBtn"); if(sb){ sb.setAttribute("aria-label",t("search")); sb.title=t("search"); }
@@ -454,7 +460,7 @@ function renderNav(){
   const fb=document.getElementById("floatChatBadge");
   if(fb){ fb.textContent=chatUnread>99?"99+":chatUnread; fb.classList.toggle("hidden",!chatUnread); }
   const fc=document.getElementById("floatChat");
-  if(fc) fc.classList.toggle("hidden", route==="chat"||route==="messages");
+  if(fc) fc.classList.toggle("hidden", route==="chat"||route==="groupchat"||route==="messages");
   const unread = unreadNotifCount();
   const badge=document.getElementById("bellBadge");
   badge.textContent=unread; badge.classList.toggle("hidden",!unread);
@@ -468,11 +474,11 @@ function render(){
   renderNav();
   const v=document.getElementById("view");
   const views={home:viewHome,news:viewNews,activities:viewActivities,initiatives:viewInitiatives,
-    gallery:viewGallery,messages:viewMessages,chat:viewChatThread,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
+    gallery:viewGallery,messages:viewMessages,chat:viewChatThread,groupchat:viewGroupThread,account:viewAccount,admin:viewAdmin,notifications:viewNotifications,search:viewSearch,
     wall:viewWall,people:viewPeople,profile:viewProfile,tasbih:viewTasbih,more:viewMore,adhan:viewAdhan,
     activity:viewActivityDetail,initiative:viewInitiativeDetail,post:viewPostDetail,memberpost:viewMemberPostDetail};
-  v.innerHTML=(views[route]||viewHome)() + (route==="chat"?"":footerHtml());
-  if(route==="chat"){ renderNav(); /* opening a thread marks messages read: refresh unread badge */
+  v.innerHTML=(views[route]||viewHome)() + ((route==="chat"||route==="groupchat")?"":footerHtml());
+  if(route==="chat"||route==="groupchat"){ renderNav(); /* opening a thread marks messages read: refresh unread badge */
     const th=document.getElementById("chatThread"); if(th) th.scrollTop=th.scrollHeight; }
   document.querySelectorAll(".logo-img").forEach(img=>{ if(!img.src) img.src=window.IMC_LOGO; });
 }
@@ -1070,7 +1076,8 @@ const chatMsgs = (a,b) => (db.messages||[])
   .sort((x,y)=>new Date(x.at)-new Date(y.at) || x.id-y.id);
 const unreadFrom = (meKey,otherKey) => (db.messages||[]).filter(m=>m.from===otherKey&&m.to===meKey&&!m.read).length;
 function unreadChatCount(){ const k=myChatKey();
-  return (db.messages||[]).filter(m=>m.to===k&&!m.read).length; }
+  return (db.messages||[]).filter(m=>m.to===k&&!m.read).length
+    + (db.groupMessages||[]).filter(m=>!m.read&&!m.mine).length; }
 const roleBadge = x => (x.emailRegistered?`<span class="tag gold">${icon("mail","ic-sm")} ${lang==="fr"?"Inscrit par e-mail":"مسجل بالإيميل"}</span>`:"")+(x.kind==="guest"
   ? (x.role==="admin" ? `<span class="tag gold">${icon("shield","ic-sm")} ${lang==="fr"?"Admin":"مسؤول"}</span>`
     : x.role==="member" ? `<span class="tag">${icon("userCheck","ic-sm")} ${lang==="fr"?"Membre":"عضو"}</span>`
@@ -1141,15 +1148,183 @@ function contactsHtml(query){
       ${unread?`<span class="chat-unread">${unread>99?"99+":unread}</span>`:""}
     </button>`).join("")}</div>`;
 }
+
+/* ---------- group-chat-v25: group conversations with adding members ---------- */
+const groupById = gid => (db.groups||[]).find(g=>g.relayId===gid) || null;
+const memberRecord = x => ({key:x.key, identityKey:(typeof canonicalIdentityKey==="function"?canonicalIdentityKey(x):x.key)||x.key, name:x.name});
+const myMemberRecord = () => ({key:myKey(), identityKey:(typeof myIdentityKey==="function"?myIdentityKey():myKey()), name:myDisplayName()});
+function isGroupMember(g){
+  if(!g||g.left) return false;
+  const mine=(typeof myAddressKeys==="function")?myAddressKeys():[myKey()];
+  return (g.members||[]).some(m=>mine.includes(m.identityKey)||m.key===myKey());
+}
+const myGroups = () => (db.groups||[]).filter(isGroupMember);
+const groupMsgs = gid => (db.groupMessages||[]).filter(m=>m.groupId===gid)
+  .sort((a,b)=>new Date(a.at)-new Date(b.at)||a.id-b.id);
+const groupUnread = gid => (db.groupMessages||[]).filter(m=>m.groupId===gid&&!m.read&&!m.mine).length;
+const isGroupCreator = g => !!g && ((typeof myAddressKeys==="function"?myAddressKeys():[myKey()]).includes(g.creatorIdentity)||g.creatorKey===myKey());
+function groupPublish(g,action){
+  if(typeof relayPublish!=="function"||!g) return;
+  relayPublish("group_event",{action,actorIdentity:(typeof myIdentityKey==="function"?myIdentityKey():myKey()),
+    actorName:relayStr(myDisplayName(),60),
+    group:{relayId:g.relayId,name:relayStr(g.name,80),creatorKey:g.creatorKey,
+      creatorIdentity:g.creatorIdentity,creatorName:relayStr(g.creatorName,60),
+      members:(g.members||[]).slice(0,100).map(m=>({key:m.key,identityKey:m.identityKey,name:relayStr(m.name,60)})),
+      createdAt:g.createdAt,updatedAt:g.updatedAt}});
+}
+function createGroup(name,memberKeys){
+  const mine=myIdentity(); if(!mine) return null;
+  name=String(name||"").trim().slice(0,80); if(name.length<2) return null;
+  const members=[myMemberRecord()];
+  (memberKeys||[]).forEach(k=>{ const x=identityByKey(k);
+    if(x&&x.key!==mine.key&&!members.some(m=>m.identityKey===memberRecord(x).identityKey)) members.push(memberRecord(x)); });
+  if(members.length<2){ toast(L("اختر عضوًا واحدًا على الأقل للمجموعة.","Choisissez au moins un membre.")); return null; }
+  const g={id:++db.seq.group,relayId:"grp_"+uid()+uid(),name,
+    creatorKey:mine.key,creatorIdentity:myMemberRecord().identityKey,creatorName:myDisplayName(),
+    members,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),left:false};
+  db.groups.push(g); save(); groupPublish(g,"create");
+  return g;
+}
+function addGroupMembers(gid,memberKeys){
+  const g=groupById(gid); if(!g||!isGroupMember(g)) return false;
+  let added=0;
+  (memberKeys||[]).forEach(k=>{ const x=identityByKey(k); if(!x) return;
+    const rec=memberRecord(x);
+    if(!(g.members||[]).some(m=>m.identityKey===rec.identityKey||m.key===rec.key)){
+      g.members.push(rec); added++; } });
+  if(added){ g.updatedAt=new Date().toISOString(); save(); groupPublish(g,"add"); }
+  return added;
+}
+function groupsHtml(query){
+  const q=normalizeAr(query||"");
+  const rows=myGroups()
+    .filter(g=>!q||normalizeAr(g.name).includes(q))
+    .map(g=>{ const ms=groupMsgs(g.relayId); return {g,last:ms[ms.length-1]||null,unread:groupUnread(g.relayId)}; })
+    .sort((a,b)=>new Date((b.last||b.g).at||b.g.updatedAt||b.g.createdAt)-new Date((a.last||a.g).at||a.g.updatedAt||a.g.createdAt));
+  if(!rows.length) return "";
+  return `<h3 class="section" style="margin:14px 0 8px">${icon("users","ic-sm")} ${L("المجموعات","Groupes")} (${rows.length})</h3>
+  <div class="chat-list">${rows.map(({g,last,unread})=>`
+    <button class="chat-row ${unread?"unread":""}" data-nav="groupchat" data-arg="${esc(g.relayId)}">
+      <span class="avatar group-avatar">${esc(initials(g.name))}</span>
+      <span class="chat-row-main">
+        <span class="chat-row-top"><strong>${esc(g.name)}</strong>
+          <span class="tag gold">${icon("users","ic-sm")} ${(g.members||[]).length} ${L("أعضاء","membres")}</span>
+          ${last?`<span class="chat-time">${sameDay(last.at,new Date().toISOString())?fmtTime(last.at):fmtDay(last.at)}</span>`:""}</span>
+        <span class="chat-preview">${last?esc((last.mine?L("أنت: ","Vous : "):(last.fromName||"")+": ")+last.text):L("ابدأ الدردشة الجماعية","Commencer la discussion de groupe")}</span>
+      </span>
+      ${unread?`<span class="chat-unread">${unread>99?"99+":unread}</span>`:""}
+    </button>`).join("")}</div>`;
+}
+function memberPickerHtml(excludeKeys){
+  const mine=myIdentity(); const ex=new Set(excludeKeys||[]);
+  const people=allIdentities().filter(x=>x.key!==mine.key&&!ex.has(x.key)
+    &&!ex.has((typeof canonicalIdentityKey==="function"?canonicalIdentityKey(x):x.key)));
+  if(!people.length) return `<div class="empty">${L("لا مستخدمون آخرون ظاهرون بعد — سيظهر هنا كل من يفتح التطبيق.","Aucun autre utilisateur pour le moment.")}</div>`;
+  return `<div class="member-picker">
+    <div class="search-box">${icon("search")}<input type="search" class="member-picker-search" autocomplete="off"
+      placeholder="${L("ابحث عن عضو لإضافته…","Rechercher un membre…")}"></div>
+    <div class="member-picker-list">${people.map(x=>`
+      <label class="member-pick" data-name="${esc(normalizeAr(x.name))}">
+        <input type="checkbox" name="members" value="${esc(x.key)}">
+        <span class="avatar-wrap"><span class="avatar${genderClassForKey(x.key)}">${esc(initials(x.name))}</span>${presenceDot(x)}</span>
+        <span class="member-pick-main"><strong>${esc(x.name)}</strong>${roleBadge(x)}${installedBadge(x)}${activeBadge(x)}</span>
+      </label>`).join("")}</div></div>`;
+}
+function openGroupCreate(){
+  openModal(`<h3>${icon("users","ic-sm")} ${L("إنشاء مجموعة جديدة","Créer un groupe")}</h3>
+  <form data-form="group-create">
+    <div class="field"><label>${L("اسم المجموعة","Nom du groupe")}</label>
+      <input name="name" required minlength="2" maxlength="80" placeholder="${L("مثال: فريق مبادرة الحي","Ex. Équipe du quartier")}"></div>
+    <div class="field"><label>${L("إضافة أعضاء","Ajouter des membres")}</label>${memberPickerHtml([])}</div>
+    <button class="btn btn-gold" style="width:100%">${icon("users","ic-sm")} ${L("إنشاء المجموعة","Créer le groupe")}</button>
+  </form>`);
+}
+function openGroupInfo(gid){
+  const g=groupById(gid); if(!g) return;
+  const creator=isGroupCreator(g);
+  openModal(`<h3>${icon("users","ic-sm")} ${esc(g.name)}</h3>
+  <p class="meta">${L("أنشأها","Créé par")} ${esc(g.creatorName||"")} • ${(g.members||[]).length} ${L("أعضاء","membres")}</p>
+  <div class="member-picker-list">${(g.members||[]).map(m=>`
+    <div class="member-pick"><span class="avatar">${esc(initials(m.name))}</span>
+      <span class="member-pick-main"><strong>${esc(m.name)}</strong>
+      ${m.identityKey===g.creatorIdentity?`<span class="tag gold">${L("منشئ المجموعة","Créateur")}</span>`:""}</span>
+      ${creator&&m.identityKey!==g.creatorIdentity?`<button type="button" class="btn btn-danger btn-sm" data-action="group-remove-member" data-id="${esc(g.relayId)}" data-key="${esc(m.identityKey)}">${L("إزالة","Retirer")}</button>`:""}
+    </div>`).join("")}</div>
+  <form data-form="group-add" data-id="${esc(g.relayId)}" style="margin-top:14px">
+    <div class="field"><label>${L("إضافة أعضاء جدد","Ajouter des membres")}</label>
+    ${memberPickerHtml((g.members||[]).flatMap(m=>[m.key,m.identityKey]))}</div>
+    <button class="btn btn-gold" style="width:100%">${icon("userPlus","ic-sm")} ${L("إضافة المحددين إلى المجموعة","Ajouter au groupe")}</button>
+  </form>
+  <form data-form="group-rename" data-id="${esc(g.relayId)}" style="margin-top:14px">
+    <div class="field"><label>${L("تغيير اسم المجموعة","Renommer le groupe")}</label>
+      <input name="name" required minlength="2" maxlength="80" value="${esc(g.name)}"></div>
+    <button class="btn btn-ghost" style="width:100%">${L("حفظ الاسم","Enregistrer")}</button>
+  </form>
+  <button type="button" class="btn btn-danger" style="width:100%;margin-top:14px" data-action="group-leave" data-id="${esc(g.relayId)}">${L("مغادرة المجموعة","Quitter le groupe")}</button>`);
+}
+function viewGroupThread(){
+  const mine=myIdentity(); if(!mine) return guestChatSetup();
+  const g=groupById(routeArg);
+  if(!g||!isGroupMember(g)) return `<div class="empty">${icon("users","ic-lg")}<br>${
+    L("المجموعة غير موجودة أو لم تعد عضوًا فيها.","Groupe introuvable.")}<br><br>
+    <button class="btn btn-gold" data-nav="messages">${esc(t("messages"))}</button></div>`;
+  let changed=false;
+  (db.groupMessages||[]).forEach(m=>{ if(m.groupId===g.relayId&&!m.read){ m.read=true; changed=true; } });
+  if(changed) save();
+  const ms=groupMsgs(g.relayId); let lastDay="";
+  const bubbles=ms.map(m=>{
+    const sep=sameDay(m.at,lastDay)?"":`<div class="chat-day"><span>${esc(fmtDay(m.at))}</span></div>`;
+    lastDay=m.at;
+    return sep+`<div class="bubble-row ${m.mine?"mine":"theirs"}">
+      <div class="bubble">${m.mine?"":`<span class="bubble-sender">${esc(m.fromName||"")}</span>`}${nl2br(m.text)}<span class="bubble-time">${fmtTime(m.at)}${m.mine?" • "+L("أُرسلت","Envoyé"):""}</span></div></div>`;
+  }).join("");
+  return `<section class="chat-wrap">
+    <div class="chat-head">
+      <button class="icon-btn chat-back" data-nav="messages" aria-label="${esc(t("messages"))}">${icon("back")}</button>
+      <span class="avatar group-avatar">${esc(initials(g.name))}</span>
+      <div class="chat-head-main"><strong>${esc(g.name)}</strong>
+        <span class="meta">${(g.members||[]).length} ${L("أعضاء","membres")} • ${esc((g.members||[]).map(m=>m.name).slice(0,4).join("، "))}${(g.members||[]).length>4?"…":""}</span></div>
+      <button class="btn btn-gold btn-sm" data-action="group-info" data-id="${esc(g.relayId)}">${icon("userPlus","ic-sm")} ${L("الأعضاء وإضافة","Membres")}</button>
+    </div>
+    <div class="chat-thread" id="chatThread">
+      ${ms.length?bubbles:`<div class="empty" style="border:0;background:transparent">${icon("users","ic-lg")}<br>${
+        L("لا رسائل بعد — اكتب أول رسالة للمجموعة.","Aucun message — écrivez le premier.")}</div>`}
+    </div>
+    <form class="chat-send" data-form="group-send" data-id="${esc(g.relayId)}">
+      <input name="text" required maxlength="1000" autocomplete="off"
+        placeholder="${L("اكتب رسالة للمجموعة…","Message au groupe…")}" aria-label="${L("الرسالة","Message")}">
+      <button class="btn btn-gold chat-send-btn" aria-label="${L("إرسال","Envoyer")}">${icon("send")}</button>
+    </form>
+  </section>`;
+}
+function sendGroupMessage(gid,text){
+  const g=groupById(gid); if(!g||!isGroupMember(g)) return false;
+  text=String(text||"").trim().slice(0,1000); if(!text) return false;
+  const msg={id:++db.seq.groupMessage,relayId:"gm_"+uid()+uid(),groupId:g.relayId,
+    from:myKey(),fromIdentity:(typeof myIdentityKey==="function"?myIdentityKey():myKey()),
+    fromName:myDisplayName(),text,at:new Date().toISOString(),read:true,mine:true};
+  db.groupMessages.push(msg); save(); render();
+  const input=document.querySelector('.chat-send input[name="text"]'); if(input) input.focus();
+  if(typeof relayPublish==="function") relayPublish("group_message",{
+    groupId:g.relayId,groupName:relayStr(g.name,80),
+    members:(g.members||[]).map(m=>m.identityKey),
+    msgId:msg.relayId,fromIdentity:msg.fromIdentity,fromName:relayStr(msg.fromName,60),
+    text:relayStr(text,1000),ts:msg.at});
+  return true;
+}
+
 let contactQuery="";
 function viewMessages(){
   const mine=myIdentity(); if(!mine) return guestChatSetup();
-  return `<h2 class="section">${icon("chat")} ${lang==="fr"?"Messages":"الرسائل"}${unreadChatCount()?` (${unreadChatCount()})`:""}</h2>
+  return `<div class="row between"><h2 class="section" style="margin:0">${icon("chat")} ${lang==="fr"?"Messages":"الرسائل"}${unreadChatCount()?` (${unreadChatCount()})`:""}</h2>
+    <button class="btn btn-gold btn-sm" data-action="group-create-open">${icon("users","ic-sm")} ${L("إنشاء مجموعة","Créer un groupe")}</button></div>
   ${chatIdentityBar(mine)}
   <div class="search-box">${icon("search")}
     <input id="contactSearch" type="search" autocomplete="off" value="${esc(contactQuery)}"
       placeholder="${lang==="fr"?"Rechercher une personne…":"ابحث عن أي شخص…"}" aria-label="${esc(t("search"))}">
   </div>
+  <div id="groupsList">${groupsHtml(contactQuery)}</div>
+  <h3 class="section" style="margin:14px 0 8px">${icon("chat","ic-sm")} ${L("المحادثات الفردية","Conversations")}</h3>
   <div id="contactsList">${contactsHtml(contactQuery)}</div>`;
 }
 let pendingChatKey=null;
@@ -1304,6 +1479,7 @@ function viewNotifications(){
       ${n.kind&&n.itemId!=null?`<button class="btn btn-sm" data-action="notif-open" data-id="${n.id}">${icon("comment","ic-sm")} ${L("فتح المنشور والتعليقات","Ouvrir la publication")}</button>`:""}
       ${n.chatFrom?`<button class="btn btn-sm" data-nav="chat" data-arg="${esc(n.chatFrom)}">${icon("chat","ic-sm")} ${lang==="fr"?"Ouvrir la conversation":"فتح المحادثة"}</button>`:""}
       ${n.friendFrom?`<button class="btn btn-sm" data-action="open-friend-requests">${icon("userPlus","ic-sm")} ${esc(t("friendRequests"))}</button>`:""}
+      ${n.groupId?`<button class="btn btn-sm" data-nav="groupchat" data-arg="${esc(n.groupId)}">${icon("users","ic-sm")} ${L("فتح المجموعة","Ouvrir le groupe")}</button>`:""}
       </div></div>`).join("")
       :`<div class="empty">${icon("bell","ic-lg")}<br>${L("لا إشعارات بعد — عندما يعلّق أحد أو يتفاعل على منشورك سيظهر التنبيه هنا.","Aucune notification pour le moment.")}</div>`}`;
 }
@@ -2820,6 +2996,20 @@ document.addEventListener("click", e=>{
     case "share-app": shareAppLink(); break;
     case "check-update": pokeUpdateCheckManual(); break;
     case "relay-resync": relayResyncNow(); break;
+    case "group-create-open": openGroupCreate(); break;
+    case "group-info": openGroupInfo(btn.dataset.id); break;
+    case "group-leave": { const g=groupById(btn.dataset.id);
+      if(g&&confirmDel(L("مغادرة هذه المجموعة؟","Quitter ce groupe ?"))){
+        g.members=(g.members||[]).filter(m=>!(myAddressKeys().includes(m.identityKey)||m.key===myKey()));
+        g.left=true; g.updatedAt=new Date().toISOString(); save();
+        groupPublish(g,"leave"); closeModal(); go("messages");
+        toast(L("غادرت المجموعة.","Vous avez quitté le groupe.")); } break; }
+    case "group-remove-member": { const g=groupById(btn.dataset.id);
+      if(g&&isGroupCreator(g)&&confirmDel(L("إزالة هذا العضو من المجموعة؟","Retirer ce membre ?"))){
+        g.members=(g.members||[]).filter(m=>m.identityKey!==btn.dataset.key);
+        g.updatedAt=new Date().toISOString(); save(); groupPublish(g,"remove");
+        openGroupInfo(g.relayId); renderNav();
+        toast(L("أُزيل العضو من المجموعة.","Membre retiré.")); } break; }
     case "open-friend-requests": peopleTab="requests"; go("people"); break;
     case "open-friends": peopleTab="friends"; go("people"); break;
     case "initiative-comment-delete": { const i=db.initiatives.find(x=>x.id===id);
@@ -3049,6 +3239,21 @@ document.addEventListener("submit", async e=>{
       const st=tasbihState(), target=Math.min(100000,Math.max(1,num("target")||0));
       st.target=target; st.count=0; save(); render(); }
     else if(kind==="chat-send"){ sendChatMessage(form.dataset.id,str("text")); }
+    else if(kind==="group-create"){
+      const g=createGroup(str("name"),fd.getAll("members"));
+      if(g){ closeModal(); go("groupchat",g.relayId);
+        toast(L("أُنشئت المجموعة — وصلت الدعوة إلى الأعضاء.","Groupe créé.")); } }
+    else if(kind==="group-send"){ sendGroupMessage(form.dataset.id,str("text")); }
+    else if(kind==="group-add"){
+      const added=addGroupMembers(form.dataset.id,fd.getAll("members"));
+      if(added){ closeModal(); render();
+        toast(L("أُضيف الأعضاء إلى المجموعة — ستصلهم الدعوة والرسائل الجديدة.","Membres ajoutés au groupe.")); }
+      else toast(L("اختر عضوًا واحدًا على الأقل لإضافته.","Choisissez au moins un membre.")); }
+    else if(kind==="group-rename"){ const g=groupById(form.dataset.id);
+      const name=str("name").slice(0,80);
+      if(g&&name.length>=2){ g.name=name; g.updatedAt=new Date().toISOString();
+        save(); groupPublish(g,"rename"); closeModal(); render();
+        toast(L("حُفظ اسم المجموعة.","Nom du groupe enregistré.")); } }
     else if(kind==="guest-chat-name"){
       const name=str("guestName").slice(0,60);
       if(name.length<2) return toast(lang==="fr"?"Écrivez votre nom pour discuter.":"اكتب اسمك لبدء المحادثة.");
@@ -3237,7 +3442,13 @@ document.addEventListener("submit", async e=>{
 document.addEventListener("input", e=>{
   if(e.target.id==="contactSearch"){ contactQuery=e.target.value;
     const box=document.getElementById("contactsList");
-    if(box) box.innerHTML=contactsHtml(contactQuery); }
+    if(box) box.innerHTML=contactsHtml(contactQuery);
+    const gb=document.getElementById("groupsList");
+    if(gb) gb.innerHTML=groupsHtml(contactQuery); }
+  if(e.target.classList&&e.target.classList.contains("member-picker-search")){
+    const q=normalizeAr(e.target.value);
+    e.target.closest(".member-picker")?.querySelectorAll(".member-pick").forEach(el=>{
+      el.style.display=(!q||(el.dataset.name||"").includes(q))?"":"none"; }); }
   if(e.target.id==="peopleSearch"){ peopleQuery=e.target.value; render();
     const inp=document.getElementById("peopleSearch");
     if(inp){ inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length); } }
@@ -3341,7 +3552,7 @@ document.getElementById("installBtn").addEventListener("click", async () => {
        <li>اضغط <strong>إضافة</strong> — وستظهر أيقونة النادي على شاشتك الرئيسية.</li></ol>`);
 });
 /* ---------- chat-sync-v21 + auto-update: التحديث التلقائي لكل شخص مثبّت التطبيق ---------- */
-const APP_VERSION="imc-v24"; /* chat-simple-v24 */
+const APP_VERSION="imc-v25"; /* group-chat-v25 */
 let updateReloading=false, swRegistration=null;
 function reloadForUpdate(newVersion){
   if(updateReloading) return;
@@ -3562,7 +3773,7 @@ function startServerSync(){
    reactions/member presence sync automatically between every user through
    an obscure public ntfy topic. Payloads are AES-GCM encrypted with a key
    derived from a passphrase in this file: that is obfuscation against
-   casual reading, NOT real security. Chat (chat-simple-v24) uses this same
+   casual reading, NOT real security. Chat (group-chat-v25) uses this same
    shared-key envelope as posts for reliability — NOT true end-to-end
    encryption until the central server is deployed. Never send passwords, raw emails or phone
    numbers through the relay (email identity = SHA-256 hash only). When a central
@@ -3633,7 +3844,7 @@ const myIdentityKey=()=>{ const u=me();
 const myAddressKeys=()=>{ const ks=["d:"+relayDevice(),"g:"+guestId()];
   const ik=myIdentityKey(); if(!ks.includes(ik)) ks.push(ik);
   const u=me(); if(u) ks.push("u:"+u.id); return [...new Set(ks)]; };
-/* chat-simple-v24: one canonical address per person, used everywhere */
+/* group-chat-v25: one canonical address per person, used everywhere */
 const canonicalIdentityKey=other=>!other?"":(other.identityKey
   ||(other.deviceId?("d:"+other.deviceId):other.key||""));
 const addressedToMe=d=>!!d&&(myAddressKeys().includes(d.toIdentity)
@@ -3736,7 +3947,7 @@ function requestPresence(other){
   relayPublish("presence_request",{...recipientAddress(other),fromName:relayStr(myDisplayName(),60)});
 }
 async function relayPublishChat(other,msg){
-  /* chat-simple-v24: same proven envelope as posts. No ECDH key-waiting:
+  /* group-chat-v25: same proven envelope as posts. No ECDH key-waiting:
      publish immediately to all relays; recipient filters by identity. */
   if(!relayEnabled()||!other||!msg) return false;
   if(isBlockedBetween(myKey(),other.key)) return false;
@@ -4041,6 +4252,64 @@ function relayMerge(ev){
   else if(ev.type==="presence_request"){
     if(addressedToMe(d)&&ev.deviceId!==relayDevice()){ relayPresenceAt=0; relayPresence(true); }
   }
+
+  else if(ev.type==="group_event"){
+    const gd=d.group||{};
+    if(gd.relayId&&ev.deviceId!==relayDevice()){
+      const members=Array.isArray(gd.members)?gd.members.slice(0,100)
+        .map(m=>({key:relayStr(m.key,80),identityKey:relayStr(m.identityKey,120),name:relayStr(m.name,60)}))
+        .filter(m=>m.identityKey):[];
+      const mine=myAddressKeys();
+      const iAmMember=members.some(m=>mine.includes(m.identityKey));
+      let g=groupById(gd.relayId);
+      if(iAmMember){
+        if(!g){ g={id:++db.seq.group,relayId:gd.relayId,name:relayStr(gd.name,80)||"مجموعة",
+          creatorKey:gd.creatorKey||"",creatorIdentity:gd.creatorIdentity||"",
+          creatorName:relayStr(gd.creatorName,60),members,
+          createdAt:gd.createdAt||ev.at,updatedAt:gd.updatedAt||ev.at,left:false};
+          db.groups.push(g); changed=true;
+          notifyKey(myKey(),L("أُضفت إلى مجموعة","Ajouté à un groupe"),
+            L(`${relayStr(d.actorName,60)||"مستخدم النادي"} أضافك إلى مجموعة «${g.name}».`,
+              `Vous avez été ajouté au groupe « ${g.name} ».`),
+            {groupId:g.relayId,dedupeKey:"ev:"+ev.eventId});
+        } else if(new Date(gd.updatedAt||ev.at)>=new Date(g.updatedAt||0)){
+          g.name=relayStr(gd.name,80)||g.name; g.members=members;
+          g.creatorKey=gd.creatorKey||g.creatorKey;
+          g.creatorIdentity=gd.creatorIdentity||g.creatorIdentity;
+          g.creatorName=relayStr(gd.creatorName,60)||g.creatorName;
+          g.updatedAt=gd.updatedAt||ev.at; g.left=false; changed=true;
+        }
+      } else if(g&&isGroupMember(g)&&(d.action==="remove"||d.action==="leave"||d.action==="add")){
+        /* I was removed (or group changed without me): drop membership */
+        if(d.action==="remove"){ g.left=true; g.members=members; g.updatedAt=gd.updatedAt||ev.at; changed=true;
+          toast(L("أُزيلت من مجموعة «"+g.name+"».","Vous avez été retiré du groupe.")); }
+      }
+    }
+  }
+  else if(ev.type==="group_message"){
+    if(ev.deviceId!==relayDevice()&&d.groupId&&d.msgId&&relayStr(d.text,1000)){
+      const mine=myAddressKeys();
+      const addressed=Array.isArray(d.members)&&d.members.some(k=>mine.includes(k));
+      let g=groupById(d.groupId);
+      if(addressed||(g&&isGroupMember(g))){
+        if(!g){ g={id:++db.seq.group,relayId:d.groupId,name:relayStr(d.groupName,80)||"مجموعة",
+          creatorKey:"",creatorIdentity:"",creatorName:"",
+          members:(d.members||[]).map(k=>({key:"",identityKey:k,name:k===d.fromIdentity?relayStr(d.fromName,60):""})),
+          createdAt:ev.at,updatedAt:ev.at,left:false};
+          db.groups.push(g); }
+        if(!(db.groupMessages||[]).some(m=>m.relayId===d.msgId)){
+          const inThread=route==="groupchat"&&routeArg===g.relayId;
+          db.groupMessages.push({id:++db.seq.groupMessage,relayId:d.msgId,groupId:g.relayId,
+            from:d.fromIdentity,fromName:relayStr(d.fromName,60)||"مستخدم النادي",
+            text:relayStr(d.text,1000),at:d.ts||ev.at,read:inThread,mine:false});
+          changed=true;
+          notifyKey(myKey(),L(`رسالة في مجموعة «${g.name}»`,`Message dans le groupe « ${g.name} »`),
+            `${relayStr(d.fromName,60)}: ${relayStr(d.text,120)}`,
+            {groupId:g.relayId,dedupeKey:"gm:"+d.msgId});
+        }
+      }
+    }
+  }
   else if(ev.type==="friend_event"){
     /* only the addressed device applies it; others ignore */
     if(addressedToMe(d)&&ev.deviceId!==relayDevice()){
@@ -4138,7 +4407,7 @@ async function startRelaySync(){
   relayPresence(true);
   relayPoll().then(()=>{ relayRebroadcastMine(); relayFlush(); flushPendingChat(); retryChatEvents(); resendUnackedChat(); });
   const relayLoop=()=>{ if(!document.hidden){ relayPoll(); relayPresence(false); relayFlush(); flushPendingChat(); retryChatEvents(); resendUnackedChat(); }
-    setTimeout(relayLoop,(route==="chat"||route==="messages")?5000:15000); };
+    setTimeout(relayLoop,(route==="chat"||route==="groupchat"||route==="messages")?5000:15000); };
   setTimeout(relayLoop,5000);
   window.addEventListener("focus",()=>{ relayPoll(); relayPresence(false); relayFlush(); resendUnackedChat(); });
   window.addEventListener("online",()=>{ relayMqttConnect(); relayPoll(); relayFlush(); });
@@ -4151,6 +4420,7 @@ window.__imcChat={keyPair:chatKeyPair,myPublicJwk,identityRefresh:chatIdentityRe
   publishChat:relayPublishChat,mergeChat:relayMergeChat,flushPending:flushPendingChat,
   pending:pendingChat,send:sendChatMessage,viewPeople,viewMessages,viewChatThread,
   identities:allIdentities,db:()=>db,save};
+window.__imcGroup={createGroup,addGroupMembers,sendGroupMessage,viewMessages,viewGroupThread,myGroups,groupById,openGroupCreate};
 window.__imcSocial={myKey,relationOf,friendButtons,sendFriendRequest,acceptFriendRequest,
   pendingIncomingCount,unreadNotifCount,notifyInteraction,friendsOfKey,viewPeople,viewNotifications,searchAll,go,relationOf};
 

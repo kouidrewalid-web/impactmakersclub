@@ -748,3 +748,11 @@ button.leader-card:hover{border-color:var(--gold)}
 /* everyone-visible-v17 */
 .tag.active-tag{background:#dcfce7;border-color:#86efac;color:#166534}
 html[data-theme="dark"] .tag.active-tag{background:#052e16;border-color:#166534;color:#4ade80}
+/* group-chat-v25 */
+.group-avatar{background:linear-gradient(160deg,var(--gold),var(--green-700));color:#fff}
+.member-picker-list{display:flex;flex-direction:column;gap:8px;max-height:300px;overflow-y:auto}
+.member-pick{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--border);
+  border-radius:14px;background:var(--surface);cursor:pointer}
+.member-pick input[type=checkbox]{width:20px;height:20px;accent-color:var(--green-700)}
+.member-pick-main{flex:1;min-width:0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.bubble-sender{display:block;font-size:12px;font-weight:800;color:var(--green-700);margin-bottom:2px}
