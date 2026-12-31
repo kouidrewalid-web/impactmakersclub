@@ -1,5 +1,6 @@
 "use strict";
-/* open-chat-v6: Messenger-style 1-to-1 chat open to ANY person (guest, pending, member, admin) — no account needed.
+/* dark-mode-v7: light/dark theme toggle (persisted, system-aware, no flash).
+   open-chat-v6: Messenger-style 1-to-1 chat open to ANY person (guest, pending, member, admin) — no account needed.
    messenger-chat-v5: Messenger-style 1-to-1 chat for every registered person.
    open-publishing-v4: anyone (guest, pending, member, admin) can publish initiatives/posts and like/comment.
    نادي صُنّاع الأثر – Impact Makers Club
@@ -8,6 +9,7 @@
 
 const DB_KEY = "imc_db_v1";
 const LANG_KEY = "imc_lang";
+const THEME_KEY = "imc_theme";
 const CATEGORIES = [
   ["course","دورات تكوينية","Formations"],["workshop","ورشات تدريبية","Ateliers"],
   ["campaign","حملات تطوعية","Campagnes"],["social","مبادرات اجتماعية","Initiatives sociales"],
@@ -23,7 +25,7 @@ const I18N = {
     joinTeam:"الانضمام لفريق العمل",propose:"نشر مبادرة",all:"الكل",readMore:"اقرأ المزيد",install:"تثبيت التطبيق",
     search:"بحث",searchPlaceholder:"ابحث عن خبر، نشاط، مبادرة، منشور عضو…",officialNews:"أخبار النادي",memberPosts:"منشورات الأعضاء",
     publishPost:"نشر منشور",like:"إعجاب",comments:"التعليقات",noResults:"لا نتائج مطابقة لبحثك.",
-    yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب.",chatOpen:"المحادثات مفتوحة للجميع — دون حاجة إلى حساب."},
+    yourName:"اسمك (يظهر مع منشورك)",guest:"زائر",publishOpen:"النشر مفتوح للجميع — دون حاجة إلى حساب.",chatOpen:"المحادثات مفتوحة للجميع — دون حاجة إلى حساب.",darkMode:"الوضع الليلي",lightMode:"الوضع النهاري"},
   fr:{club:"Club des Faiseurs d'Impact",home:"Accueil",news:"Actualités",activities:"Activités",
     initiatives:"Initiatives",gallery:"Galerie",messages:"Messages",account:"Mon compte",admin:"Admin",notifications:"Notifications",
     login:"Connexion",logout:"Déconnexion",stats:"Statistiques d'impact",latestNews:"Dernières actualités",
@@ -33,7 +35,7 @@ const I18N = {
     joinTeam:"Rejoindre l'équipe",propose:"Publier une initiative",all:"Tout",readMore:"Lire la suite",install:"Installer l'app",
     search:"Recherche",searchPlaceholder:"Rechercher une actualité, activité, initiative, publication…",officialNews:"Actualités du club",
     memberPosts:"Publications des membres",publishPost:"Publier",like:"J'aime",comments:"Commentaires",noResults:"Aucun résultat.",
-    yourName:"Votre nom (affiché avec votre publication)",guest:"Visiteur",publishOpen:"Publication ouverte à tous — sans compte.",chatOpen:"Messagerie ouverte à tous — sans compte."}
+    yourName:"Votre nom (affiché avec votre publication)",guest:"Visiteur",publishOpen:"Publication ouverte à tous — sans compte.",chatOpen:"Messagerie ouverte à tous — sans compte.",darkMode:"Mode sombre",lightMode:"Mode clair"}
 };
 let lang = localStorage.getItem(LANG_KEY) || "ar";
 const t = k => (I18N[lang] && I18N[lang][k]) || I18N.ar[k] || k;
@@ -81,7 +83,9 @@ const ICON_PATHS = {
   chat:'<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/>',
   back:'<path d="m15 18-6-6 6-6"/>',
   eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
-  eyeOff:'<path d="M9.9 4.6A10.6 10.6 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-3.2 3.9M6.6 6.9A16.8 16.8 0 0 0 2 12s3.5 8 10 8c1.5 0 2.9-.4 4.1-1"/><path d="m2 2 20 20"/><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2"/>'
+  eyeOff:'<path d="M9.9 4.6A10.6 10.6 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-3.2 3.9M6.6 6.9A16.8 16.8 0 0 0 2 12s3.5 8 10 8c1.5 0 2.9-.4 4.1-1"/><path d="m2 2 20 20"/><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2"/>',
+  moon:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.3 17.7-1.4 1.4"/><path d="m19.1 4.9-1.4 1.4"/>'
 };
 const icon = (name, cls="") =>
   `<svg class="ic-svg ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name]||""}</svg>`;
@@ -1389,11 +1393,41 @@ document.addEventListener("input", e=>{
 document.getElementById("langBtn").addEventListener("click",()=>{
   lang = lang==="ar" ? "fr" : "ar";
   localStorage.setItem(LANG_KEY,lang);
-  applyLang(); render(); refreshInstallBtn();
+  applyLang(); render(); refreshInstallBtn(); applyTheme(currentTheme(), false);
 });
 function applyLang(){
   document.documentElement.lang = lang;
   document.documentElement.dir = lang==="ar" ? "rtl" : "ltr";
+}
+/* ---------- Dark / light mode (dark-mode-v7) ---------- */
+const systemPrefersDark = () =>
+  window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+const storedTheme = () => { try{ const v=localStorage.getItem(THEME_KEY);
+  return (v==="dark"||v==="light") ? v : null; }catch(e){ return null; } };
+const currentTheme = () =>
+  document.documentElement.dataset.theme==="dark" ? "dark" : "light";
+function applyTheme(theme, persist){
+  document.documentElement.dataset.theme = theme;
+  const meta = document.getElementById("themeColor");
+  if(meta) meta.content = theme==="dark" ? "#0b1510" : "#064e2b";
+  const btn = document.getElementById("themeBtn");
+  if(btn){
+    const label = theme==="dark" ? t("lightMode") : t("darkMode");
+    btn.innerHTML = icon(theme==="dark" ? "sun" : "moon");
+    btn.setAttribute("aria-label", label);
+    btn.title = label;
+    btn.setAttribute("aria-pressed", theme==="dark" ? "true" : "false");
+  }
+  if(persist){ try{ localStorage.setItem(THEME_KEY, theme); }catch(e){} }
+}
+document.getElementById("themeBtn").addEventListener("click", () => {
+  applyTheme(currentTheme()==="dark" ? "light" : "dark", true);
+});
+if(window.matchMedia){
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  const onSystemTheme = e => { if(!storedTheme()) applyTheme(e.matches ? "dark" : "light", false); };
+  if(mq.addEventListener) mq.addEventListener("change", onSystemTheme);
+  else if(mq.addListener) mq.addListener(onSystemTheme);
 }
 /* ---------- PWA install ---------- */
 let deferredInstallPrompt = null;
@@ -1448,6 +1482,7 @@ if("serviceWorker" in navigator && location.protocol.startsWith("http")){
 /* ---------- Init ---------- */
 document.querySelectorAll(".logo-img").forEach(img=>img.src=window.IMC_LOGO);
 document.getElementById("favicon").href=window.IMC_LOGO;
-applyLang(); render(); refreshInstallBtn();
+applyLang(); applyTheme(storedTheme() || (systemPrefersDark() ? "dark" : "light"), false);
+render(); refreshInstallBtn();
 setTimeout(()=>document.getElementById("splash").classList.add("done"),1600);
 document.getElementById("splash").addEventListener("click",e=>e.currentTarget.classList.add("done"));
